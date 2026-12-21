@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var versionCmd = &cobra.Command{Use: "version", Short: "显示版本号，可选查询 GitHub 正式版本和更新内容", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+var versionCmd = &cobra.Command{Use: "version", Short: "显示本机版本，--check 优先通过 gh 查询 GitHub 正式版", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 	current := c.Root().Version
 	if !flagOn(c, "check") {
 		if wantsJSON(c) {
@@ -31,7 +31,7 @@ var versionCmd = &cobra.Command{Use: "version", Short: "显示版本号，可选
 }}
 
 func init() {
-	versionCmd.Flags().Bool("check", false, "仅联网查询版本及更新说明")
+	versionCmd.Flags().Bool("check", false, "仅查询版本和更新说明，优先复用 gh 登录态，未登录时匿名查询")
 	addJSON(versionCmd)
 	rootCmd.AddCommand(versionCmd)
 }

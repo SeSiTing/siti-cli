@@ -66,4 +66,4 @@
 | `tunnel status` | 查看 SSH tunnel 状态 | read, network_read |
 | `tunnel up` | 后台启动 SSH tunnel | local_write, network_read, local_execution |
 | `upgrade` | 升级自身、brew、npm 或原生工具 | network_read, local_execution, local_write, destructive |
-| `version` | 显示版本号，可选查询 GitHub 正式版本和更新内容 | read, network_read |
+| `version` | 显示本机版本，--check 优先通过 gh 查询 GitHub 正式版 | read, local_probe, network_read |

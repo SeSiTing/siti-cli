@@ -64,7 +64,8 @@ siti tools clean-links --apply                       # 处理所有符合条件�
 ## 升级由原安装渠道负责
 
 ```bash
-siti version --check                   # GitHub 正式版本和更新说明
+siti version --check                   # 优先通过 gh 查询 GitHub 正式版和更新说明
+siti version --check --json            # source 显示 gh 或 anonymous
 siti upgrade --dry-run --json          # 默认 self + brew + npm
 siti upgrade --all --dry-run           # 额外包含已安装的 bl-ops 和 coder-cli
 siti upgrade --tools                   # 只更新原生安装的两种工具
@@ -76,6 +77,10 @@ siti brew up --dry-run                 # 共用 Homebrew 实现
 siti upgrade --self                    # 只升级自身
 brew uninstall siti-cli
 ```
+
+`siti version` 默认离线。加 `--check` 后优先调用本机 [`gh api`](https://cli.github.com/manual/gh_api) 查询 `github.com`，认证由 `gh` 处理。无需为 siti 单独配置令牌。未安装 `gh`、程序路径不安全、未登录或认证失效时，自动回退到公开接口查询一次。
+
+收到 GitHub 限流响应后停止请求。匿名额度不足时可用 `gh auth login --hostname github.com` 登录。使用 `--json` 时，限流错误输出到 stderr，错误码为 `github_rate_limited`。如服务端提供了重试时间，`retry_at` 为 UTC 时间。
 
 预览可以访问版本服务，Homebrew 只用本地索引。预览不会更新索引、安装、清理或保存失败记录。正式升级跳过固定版本的软件包，npm 使用 `wanted`。升级自身后按提示重跑剩余目标。只有显式 `--cleanup` 才会在成功升级并验证后额外执行 `brew autoremove` 和 `brew cleanup --prune=all`。
 

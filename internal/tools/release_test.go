@@ -8,6 +8,7 @@ import (
 )
 
 func TestRelease(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	for _, tc := range []struct {
 		body         string
 		valid, newer bool

@@ -1,6 +1,7 @@
 # 排查与自动化
 
 - 用 `siti version --json` 固定版本，用 `siti schema <命令路径>` 核对参数和影响。自动化解析 stdout 和实际退出码，保留 stderr 供排查。
+- `siti version --check --json` 返回 `github_rate_limited` 时，按 `retry_at`（如有，UTC）等待。若 `source` 为 `anonymous`，可用 `gh auth status --hostname github.com` 核对登录状态。不要把令牌放入诊断输出。
 - 退出码 0 表示成功，1 表示执行或检查失败，2 表示 CLI 参数解析或数量错误。`siti run` 透传子进程退出码。wrapper 只在收到 10 且私有临时文件非空时加载环境变更，禁止对命令输出执行 eval。
 - 需要更新 wrapper 时，在用户自己的 Bash 或 Zsh 中运行 `eval "$(siti init zsh)"`，Bash 对应换成 `bash`。Fish 使用 `siti init fish | source`。
 - 用 `siti doctor --path --strict --json` 单独检查 PATH 目录、目录软链接目标及上级目录。遇到 `unsafe_path` 时先排查空项、相对路径、访问错误和对所有用户可写的目录。确认目录用途和归属后再处理，避免递归修改权限。缺失目录和受系统限制的目录会标为 `skipped`。

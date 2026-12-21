@@ -33,7 +33,9 @@ func effects(name string) []string {
 		return []string{"read"}
 	case "ai test", "ai health":
 		return []string{"network_read", "remote_execution"}
-	case "ip", "net diagnose", "net check", "tunnel status", "tunnel check", "version", "tools list":
+	case "version":
+		return []string{"read", "local_probe", "network_read"}
+	case "ip", "net diagnose", "net check", "tunnel status", "tunnel check", "tools list":
 		return []string{"read", "network_read"}
 	case "proxy status", "doctor", "status", "port next", "port free":
 		return []string{"read", "local_probe"}

@@ -1,5 +1,7 @@
 # 工具维护
 
+`siti version --json` 离线读取本机版本。`siti version --check --json` 优先复用 `gh` 的 github.com 登录态，成功时 `source` 为 `gh`。未安装、路径不安全、未登录或认证失效时会匿名查询，`source` 为 `anonymous`。无需读取或复制令牌。收到限流错误后先看 stderr 的 `retry_at`，避免重复请求。
+
 `siti tools which <name>` 区分实际执行路径与同名程序。多条路径不代表可以删除其中任一份。
 
 先运行 `siti tools clean-links --dry-run --json` 查看 PATH 目录第一层的非隐藏失效软链接。只有 `planned` 项可以移动。核准后执行 `siti tools clean-links <链接绝对路径> --apply`，省略路径会处理全部符合条件的链接。目录或链接不属于当前用户、目录权限不合适、链接循环和无法核实目标的项都跳过。不要自动提权。

@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/SeSiTing/siti-cli/internal/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -19,9 +21,12 @@ func reportCLIError(c *cobra.Command, err error, usage bool) int {
 		c = rootCmd
 	}
 	code, category, hint := 1, "operation_failed", "检查命令结果，使用 --help 查看用法"
+	var limit *tools.GitHubRateLimit
 	switch {
 	case usage:
 		code, category, hint = 2, "invalid_arguments", "检查命令名称、参数与选项"
+	case errors.As(err, &limit):
+		category, hint = "github_rate_limited", limit.Error()
 	case errors.Is(err, os.ErrPermission):
 		category, hint = "permission_denied", "检查文件或系统权限"
 	case errors.Is(err, os.ErrNotExist):
@@ -41,7 +46,14 @@ func reportCLIError(c *cobra.Command, err error, usage bool) int {
 		}
 	}
 	if jsonMode {
-		_ = json.NewEncoder(c.ErrOrStderr()).Encode(map[string]any{"schema_version": "1", "command": c.CommandPath(), "code": category, "exit_code": code, "message": hint})
+		result := map[string]any{"schema_version": "1", "command": c.CommandPath(), "code": category, "exit_code": code, "message": hint}
+		if limit != nil {
+			result["source"] = limit.Source
+			if !limit.RetryAt.IsZero() {
+				result["retry_at"] = limit.RetryAt.UTC().Format(time.RFC3339)
+			}
+		}
+		_ = json.NewEncoder(c.ErrOrStderr()).Encode(result)
 	} else {
 		fmt.Fprintf(c.ErrOrStderr(), "✗ %v\n", err)
 	}

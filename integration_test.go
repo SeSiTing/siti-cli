@@ -23,6 +23,59 @@ func TestCLI(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
+	t.Run("github-release", func(t *testing.T) {
+		home := t.TempDir()
+		trace := filepath.Join(home, "calls")
+		executable(t, filepath.Join(home, "gh"), `
+echo "$*" >> "$HOME/calls"
+echo private-diagnostic >&2
+case "$CASE" in
+  ok) printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{"tag_name":"v3.4.5","body":"notes"}';;
+  limit) printf 'HTTP/2.0 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 2000000000\r\n\r\n{"message":"private-details"}'; exit 1;;
+esac`)
+		run := func(mode string, want int, args ...string) (string, string) {
+			t.Helper()
+			c := exec.Command(binary, args...)
+			c.Env = []string{"HOME=" + home, "PATH=" + home, "CASE=" + mode, "HTTPS_PROXY=http://127.0.0.1:1"}
+			var stderr strings.Builder
+			c.Stderr = &stderr
+			out, err := c.Output()
+			if c.ProcessState == nil || c.ProcessState.ExitCode() != want || strings.Contains(string(out)+stderr.String(), "private-") {
+				t.Fatalf("%v: %v", args, err)
+			}
+			return string(out), stderr.String()
+		}
+		run("ok", 0, "--version")
+		run("ok", 0, "version")
+		offline, _ := run("ok", 0, "version", "--json")
+		if !json.Valid([]byte(offline)) || strings.Contains(offline, "source") {
+			t.Fatal(offline)
+		}
+		if _, err := os.Stat(trace); !os.IsNotExist(err) {
+			t.Fatal("offline version invoked gh")
+		}
+		success, errout := run("ok", 0, "version", "--check", "--json")
+		if !json.Valid([]byte(success)) || !strings.Contains(success, `"source":"gh"`) || !strings.Contains(success, `"latest":"3.4.5"`) || errout != "" {
+			t.Fatal(success, errout)
+		}
+		out, errout := run("limit", 1, "version", "--check", "--json")
+		var failure struct {
+			Code, Source string
+			RetryAt      string `json:"retry_at"`
+			ExitCode     int    `json:"exit_code"`
+		}
+		if out != "" || json.Unmarshal([]byte(errout), &failure) != nil || failure.Code != "github_rate_limited" || failure.Source != "gh" || failure.RetryAt != "2033-05-18T03:33:20Z" || failure.ExitCode != 1 {
+			t.Fatal(out, errout)
+		}
+		out, errout = run("limit", 1, "version", "--check")
+		if out != "" || !strings.Contains(errout, "限流") || !strings.Contains(errout, "重试") {
+			t.Fatal(out, errout)
+		}
+		calls, err := os.ReadFile(trace)
+		if err != nil || strings.Count(string(calls), "\n") != 3 {
+			t.Fatal("unexpected gh calls", err)
+		}
+	})
 	t.Run("path-permissions", func(t *testing.T) {
 		home, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
