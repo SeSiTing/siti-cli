@@ -90,6 +90,8 @@ brew uninstall siti-cli
 
 `siti version` 默认离线。加 `--check` 后优先调用本机 [`gh api`](https://cli.github.com/manual/gh_api) 查询 `github.com`，认证由 `gh` 处理。无需为 siti 单独配置令牌。未安装 `gh`、程序路径不安全、未登录或认证失效时，自动回退到公开接口查询一次。
 
+`siti version --check` 和 `siti doctor --github` 调用 `gh` 时，首轮超时为 10 秒。仅在超时且没有收到任何响应时，重新调用一次 `gh`，额外最多等待 5 秒。外层命令取消或超时后停止，匿名查询不重试。
+
 收到 GitHub 限流响应后停止请求。匿名额度不足时可用 `gh auth login --hostname github.com` 登录。使用 `--json` 时，限流错误输出到 stderr，错误码为 `github_rate_limited`。如服务端提供了重试时间，`retry_at` 为 UTC 时间。
 
 预览可以访问版本服务，Homebrew 只用本地索引。预览不会更新索引、安装、清理或保存失败记录。正式升级跳过固定版本的软件包，npm 使用 `wanted`。升级自身后按提示重跑剩余目标。只有显式 `--cleanup` 才会在成功升级并验证后额外执行 `brew autoremove` 和 `brew cleanup --prune=all`。

@@ -17,6 +17,11 @@ import (
 	"time"
 )
 
+const (
+	githubTimeout  = 10 * time.Second
+	ghRetryTimeout = 5 * time.Second
+)
+
 // Leave room for the response headers printed by gh api --include.
 type ghOutput []byte
 
@@ -47,12 +52,7 @@ func ghPath() (string, string) {
 	return real, ""
 }
 
-// A nil response permits a public request. Never extract a token or probe login separately.
-func ghAPI(ctx context.Context, route string) (*http.Response, string, error) {
-	path, reason := ghPath()
-	if path == "" {
-		return nil, reason, nil
-	}
+func runGH(ctx context.Context, path, route string) (ghOutput, error) {
 	cmd := exec.CommandContext(ctx, path, "api", "--hostname", "github.com", "--include", route)
 	// Setting GH_HOST can bypass gh's login check even with an empty configuration.
 	cmd.Env = append(os.Environ(), "GH_HOST=", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_FORCE_TTY=", "GH_DEBUG=", "NO_COLOR=1", "SITI_EVAL_FILE=")
@@ -60,8 +60,36 @@ func ghAPI(ctx context.Context, route string) (*http.Response, string, error) {
 	var output ghOutput
 	cmd.Stdout = &output
 	err := cmd.Run()
-	if ctx.Err() != nil {
-		return nil, "unknown", ctx.Err()
+	if err != nil && ctx.Err() != nil {
+		return output, ctx.Err()
+	}
+	return output, err
+}
+
+// Retry only a timed-out read without any output. Never repeat a received HTTP response.
+func readGH(ctx context.Context, run func(context.Context) (ghOutput, error)) (ghOutput, error) {
+	first, cancel := context.WithTimeout(ctx, githubTimeout)
+	output, err := run(first)
+	cancel()
+	if len(output) != 0 || !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		return output, err
+	}
+	retry, cancel := context.WithTimeout(ctx, ghRetryTimeout)
+	defer cancel()
+	return run(retry)
+}
+
+// A nil response permits a public request. Never extract a token or probe login separately.
+func ghAPI(ctx context.Context, route string) (*http.Response, string, error) {
+	path, reason := ghPath()
+	if path == "" {
+		return nil, reason, nil
+	}
+	output, err := readGH(ctx, func(attempt context.Context) (ghOutput, error) {
+		return runGH(attempt, path, route)
+	})
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return nil, "unknown", err
 	}
 	var exit *exec.ExitError
 	if len(output) == 0 && errors.As(err, &exit) && exit.ExitCode() == 4 {
@@ -114,10 +142,14 @@ func githubGet(ctx context.Context, route, endpoint string) (*http.Response, git
 		return nil, access, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err = http.DefaultClient.Do(req)
+	client := http.Client{Timeout: githubTimeout}
+	resp, err = client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, access, ctx.Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, access, context.DeadlineExceeded
 		}
 		return nil, access, errors.New("连接 GitHub 失败，请检查网络")
 	}

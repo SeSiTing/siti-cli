@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -190,5 +191,52 @@ func TestGHBounds(t *testing.T) {
 	var out ghOutput
 	if _, err := out.Write(make([]byte, maxReleaseBytes+(64<<10)+1)); err == nil || len(out) > 0 {
 		t.Fatal("unbounded gh output")
+	}
+}
+
+func TestGHTimeoutRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		stalls          int
+		partial         bool
+		budget, elapsed time.Duration
+		calls           int
+	}{
+		{"first try", 0, false, time.Minute, 0, 1},
+		{"reconnect", 1, false, time.Minute, 10 * time.Second, 2},
+		{"stalled twice", 2, false, time.Minute, 15 * time.Second, 2},
+		{"partial response", 1, true, time.Minute, 10 * time.Second, 1},
+		{"caller expired", 1, false, time.Second, time.Second, 1},
+		{"short second attempt", 2, false, 11 * time.Second, 11 * time.Second, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), tc.budget)
+				defer cancel()
+				start := time.Now()
+				calls := 0
+				out, err := readGH(ctx, func(attempt context.Context) (ghOutput, error) {
+					calls++
+					if calls > tc.stalls {
+						return ghOutput("ok"), nil
+					}
+					<-attempt.Done()
+					if tc.partial {
+						return ghOutput("HTTP/2.0 429"), attempt.Err()
+					}
+					return nil, attempt.Err()
+				})
+				if calls != tc.calls || time.Since(start) != tc.elapsed {
+					t.Fatalf("calls=%d elapsed=%v", calls, time.Since(start))
+				}
+				if tc.stalls < tc.calls {
+					if err != nil || string(out) != "ok" {
+						t.Fatal(string(out), err)
+					}
+				} else if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal(err)
+				}
+			})
+		})
 	}
 }

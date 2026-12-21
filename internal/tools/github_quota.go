@@ -70,7 +70,7 @@ func CheckGitHub(ctx context.Context) (GitHubStatus, error) {
 }
 
 func checkGitHub(ctx context.Context, endpoint string) (GitHubStatus, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, githubTimeout+ghRetryTimeout)
 	defer cancel()
 	resp, access, err := githubGet(ctx, "rate_limit", endpoint)
 	result := GitHubStatus{githubAccess: access}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -32,7 +31,7 @@ func latest(ctx context.Context, endpoint, current string) (Release, error) {
 	if !semver.MatchString(current) {
 		return Release{}, fmt.Errorf("当前为开发版本，无法比较")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, githubTimeout+ghRetryTimeout)
 	defer cancel()
 	resp, access, err := githubGet(ctx, releasePath, endpoint)
 	if err != nil {

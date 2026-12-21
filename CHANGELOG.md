@@ -5,6 +5,10 @@
 
 ---
 
+## 2026-12-21 — v2.0.52
+
+- `siti version --check` 和 `siti doctor --github` 经 `gh` 查询时，首轮等待 10 秒仍无响应就重试一次，额外最多等待 5 秒。已收到响应、已取消或已限流时不重试。
+
 ## 2026-12-21 — v2.0.51
 
 - 新增 `siti doctor --github`，检查 `gh` 在 github.com 的登录态、REST core 剩余额度和重置时间。默认诊断保持离线。
