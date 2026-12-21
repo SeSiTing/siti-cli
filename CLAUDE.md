@@ -26,9 +26,13 @@
 ```bash
 make help          # 列出所有命令
 make build         # 构建到 ./siti
-make test          # go test -race -count=1 ./...
-make tidy          # go mod tidy + 校验未漂移
-make snapshot      # 本地 goreleaser dry-run
+make test          # go test -race -count=1 ./...，可指定 PKG 和 RUN
+make tidy          # go mod tidy -diff 和 go mod verify
+make smoke         # 临时编译，检查版本、schema、内嵌说明和生成的命令目录
+make check         # 与 CI 一致的完整检查
+make release-check # 离线校验版本、变更记录和发布脚本
+make snapshot      # 本地 GoReleaser 快照和校验和
+make verify-release # 使用 gh 从 GitHub 复验最新正式版和 Homebrew 配方
 go run . ai list   # 直接跑某个命令
 ```
 
@@ -38,7 +42,7 @@ go run . ai list   # 直接跑某个命令
 
 1. 修改 `version.go` 中的 `var version = "X.Y.Z"`
 2. 更新 `CHANGELOG.md`，加一段 ISO 日期 + 版本号
-3. push 到 `main` 分支
+3. 执行 `make check` 后推送到 `main` 分支
 
 ### 版本号升级规则（AI 助手必须遵守）
 
@@ -71,7 +75,7 @@ GitHub Actions 自动：
 - goreleaser 用该 tag 交叉编译（darwin/linux × amd64/arm64）
 - 上传 GitHub Release + checksums + 自动更新 `SeSiTing/homebrew-tap` 仓库的 `Formula/siti-cli.rb`
 
-补救：tag 已存在但 release 漏发 → Actions → "Release from Tag" → 手动跑。
+发布任务从 GitHub 下载四份归档并核验校验和、补全和当前平台的程序版本。只有验证通过才写入 tap，写入后回读远端文件。已有正式发布时，重跑复用归档。若只创建了标签，重跑主干任务或从 Actions 选择 "Release from Tag" 继续。旧版补发不会回退最新配方。
 
 **所需 secrets**（仓库 Settings → Secrets and variables → Actions）：
 - `HOMEBREW_TAP_TOKEN` 仅需对单独的 `SeSiTing/homebrew-tap` 仓库有 contents 写权限。当前源码仓库由 `GITHUB_TOKEN` 发布。
@@ -153,7 +157,8 @@ GitHub Actions 自动：
 │
 └── completions/                  # cobra 自动生成，goreleaser 也会重新生成
     ├── _siti
-    └── siti.bash
+    ├── siti.bash
+    └── siti.fish
 ```
 
 故意**不存在**：`bin/`、`src/`、`scripts/`、`docs/`、`Formula/`（发布工作流只更新外部 tap 仓库里的 Formula）。

@@ -1,53 +1,76 @@
-# siti-cli Makefile
-# Convenience targets for local development. Release is driven by goreleaser
-# in CI (see .github/workflows/publish-on-version-bump.yml).
+BINARY := siti
+MAIN := .
+GO_FILES := *.go cmd internal skills
+VERSION := $(shell sed -n 's/^var version = "\(.*\)"$$/\1/p' version.go)
+LDFLAGS := -s -w -X main.version=$(VERSION)
 
-BINARY      := siti
-PKG         := github.com/SeSiTing/siti-cli
-VERSION     := $(shell grep -oE '^var version = "[0-9]+\.[0-9]+\.[0-9]+"' version.go | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-LDFLAGS     := -s -w -X main.version=$(VERSION)
-GO          ?= go
+GO ?= go
+PKG ?= ./...
+RUN ?=
 
-.PHONY: help build install run test vet tidy fmt lint clean completions snapshot release-check
+.PHONY: help build run test check fmt fmt-check tidy vet smoke release-check snapshot verify-release clean
 
-help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
+help: ## 列出开发与发布命令
+	@awk -F ':.*## ' '/^[a-zA-Z_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build the siti binary into ./siti
-	$(GO) build -ldflags '$(LDFLAGS)' -o $(BINARY) .
+build: ## 构建本地程序
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) $(MAIN)
 
-install: ## Install siti into $GOBIN (or $GOPATH/bin)
-	$(GO) install -ldflags '$(LDFLAGS)' .
+run: ## 从源码运行，例如 make run ARGS=version
+	$(GO) run $(MAIN) $(ARGS)
 
-run: ## Run via `go run .` (forward args with: make run ARGS="ai list")
-	$(GO) run . $(ARGS)
+test: ## 运行测试，可用 PKG=./... RUN=TestName 缩小范围
+	$(GO) test -race -count=1 $(if $(RUN),-run '$(RUN)') $(PKG)
 
-test: ## Run unit tests
-	$(GO) test -race -count=1 ./...
-
-vet: ## Run go vet
-	$(GO) vet ./...
-
-tidy: ## Tidy modules and verify nothing changed (CI-friendly)
-	$(GO) mod tidy
-	@git diff --exit-code go.mod go.sum || (echo "go.mod/go.sum dirty after tidy — commit the changes" && exit 1)
-
-fmt: ## Format Go code
+fmt: ## 格式化 Go 源码
 	$(GO) fmt ./...
 
-lint: vet ## Lint (currently just vet — extend with golangci-lint if added)
+fmt-check:
+	@files=$$(gofmt -l $(GO_FILES)) && { test -z "$$files" || { printf '%s\n' "$$files"; exit 1; }; }
 
-completions: build ## Regenerate shell completions
+tidy: ## 检查模块依赖，不改写工作区
+	$(GO) mod tidy -diff
+	$(GO) mod verify
+
+vet: ## 静态检查
+	$(GO) vet ./...
+
+check: fmt-check tidy vet release-check smoke ## 执行与 CI 一致的完整检查
+	$(GO) build ./...
+	$(GO) test -race -count=1 ./...
+
+smoke: ## 临时构建并离线验证版本、命令与内嵌说明
+	@set -eu; d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o "$$d/cli" $(MAIN); \
+	export HOME="$$d"; \
+	test "$$("$$d/cli" --version)" = "siti version $(VERSION)"; \
+	"$$d/cli" schema version >/dev/null; \
+	"$$d/cli" skills read siti-shared >/dev/null; \
+	"$$d/cli" commands --markdown > "$$d/commands.md"; \
+	diff -u skills/siti-shared/references/commands.md "$$d/commands.md"
+
+release-check: ## 离线检查版本、变更记录及发布脚本
+	python3 -B .github/test_release.py
+	python3 -B .github/release.py verify
+
+snapshot: ## 本地打包四个平台，不上传或改动标签
+	SITI_SNAPSHOT_VERSION="$(VERSION)" goreleaser release --snapshot --clean --skip=publish
+	@cd dist && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c checksums.txt; else shasum -a 256 -c checksums.txt; fi
+
+verify-release: ## 从 GitHub 下载并核验当前标签的归档与 Homebrew 配方
+	python3 -B .github/release.py published $(VERSION) --tap
+
+.PHONY: install lint completions
+install: ## 通过 Go 安装本地构建
+	$(GO) install -ldflags '$(LDFLAGS)' .
+
+lint: vet
+
+completions: build ## 生成三种 Shell 的补全文件
 	mkdir -p completions
 	./$(BINARY) completion zsh  > completions/_siti
 	./$(BINARY) completion bash > completions/siti.bash
+	./$(BINARY) completion fish > completions/siti.fish
 
-snapshot: ## Local goreleaser dry-run (requires goreleaser binary)
-	goreleaser release --snapshot --clean --skip=publish
-
-release-check: ## Verify version.go version vs current git tag
-	@echo "version.go:  $(VERSION)"
-	@echo "latest tag:  $$(git describe --tags --abbrev=0 2>/dev/null || echo none)"
-
-clean: ## Remove build artifacts
+clean: ## 清理本地构建产物
 	rm -rf $(BINARY) dist/

@@ -1,6 +1,8 @@
 from hashlib import sha256
 from contextlib import redirect_stdout
+import base64
 import io
+import json
 import os
 from unittest.mock import patch
 from pathlib import Path
@@ -41,10 +43,10 @@ class ReleaseTest(unittest.TestCase):
                 release.verify()
             return dict(line.split("=", 1) for line in result.getvalue().splitlines())
 
-        self.assertEqual(verify(), {"version": "2.0.45", "skip": "false", "tap": "true"})
-        self.assertEqual(verify(tags="v2.0.45")["skip"], "true")
+        self.assertEqual(verify(), {"version": "2.0.45", "tagged": "false", "tap": "true"})
+        self.assertEqual(verify(tags="v2.0.45")["tagged"], "true")
         self.assertEqual(verify("v2.0.45", "v2.0.45\nv2.0.46")["tap"], "false")
-        self.assertEqual(verify("v2.0.45", "v2.0.45")["skip"], "false")
+        self.assertEqual(verify("v2.0.45", "v2.0.45")["tagged"], "true")
         with self.assertRaises(ValueError):
             verify("v2.0.44")
         with self.assertRaises(ValueError):
@@ -61,7 +63,7 @@ class ReleaseTest(unittest.TestCase):
                     name = f"siti-cli_2.0.45_{os_name}_{arch}.tar.gz"
                     artifact = dist / name
                     with tarfile.open(artifact, "w:gz") as archive:
-                        for path in ("siti", "completions/_siti", "completions/siti.bash"):
+                        for path in ("siti", "completions/_siti", "completions/siti.bash", "completions/siti.fish"):
                             member = tarfile.TarInfo(path)
                             member.size = 1
                             archive.addfile(member, io.BytesIO(b"x"))
@@ -73,6 +75,54 @@ class ReleaseTest(unittest.TestCase):
             artifact.write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 release.render("2.0.45", dist)
+
+    def test_native_smoke(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release.platform, "system", return_value="Linux"), \
+                patch.object(release.platform, "machine", return_value="x86_64"), \
+                patch.dict(os.environ, {"GH_TOKEN": "secret-fixture"}):
+            archive = Path(tmp) / "siti-cli_2.0.46_linux_amd64.tar.gz"
+            for v in ("2.0.46", "2.0.45"):
+                data = f'#!/bin/sh\n[ -z "$GH_TOKEN" ] || exit 9\necho "siti version {v}"\n'.encode()
+                with tarfile.open(archive, "w:gz") as tar:
+                    member = tarfile.TarInfo("siti")
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+                if v == "2.0.46":
+                    release.smoke("2.0.46", Path(tmp))
+                else:
+                    with self.assertRaisesRegex(ValueError, "version mismatch"):
+                        release.smoke("2.0.46", Path(tmp))
+
+    def test_published_release_identity_and_tap(self):
+        version = "2.0.46"
+        metadata = {"tagName": "v" + version, "isDraft": False, "isPrerelease": False}
+        remote = base64.b64encode(b"verified\n").decode()
+
+        def gh(*args):
+            if args[:2] == ("release", "view"):
+                return json.dumps(metadata)
+            if args[:2] == ("release", "download"):
+                return ""
+            if args[0] == "api":
+                return remote
+            raise AssertionError(args)
+
+        with patch.object(release, "git", return_value="head") as git, patch.object(release, "gh", gh), \
+                patch.object(release, "render", return_value="verified\n"), patch.object(release, "smoke") as smoke, \
+                redirect_stdout(io.StringIO()) as output:
+            release.published(version, False)
+            self.assertEqual(output.getvalue(), "verified\n")
+            release.published(version, True)
+            self.assertEqual(smoke.call_count, 2)
+            remote = base64.b64encode(b"stale").decode()
+            with self.assertRaisesRegex(ValueError, "Formula"):
+                release.published(version, True)
+            metadata["isDraft"] = True
+            with self.assertRaisesRegex(ValueError, "stable release"):
+                release.published(version, False)
+            git.side_effect = ["other", "head"]
+            with self.assertRaisesRegex(ValueError, "released commit"):
+                release.published(version, False)
 
 
 if __name__ == "__main__":

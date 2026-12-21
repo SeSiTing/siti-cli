@@ -291,15 +291,23 @@ siti ai switch bailian --client codex
 
 详见 [CLAUDE.md](./CLAUDE.md) 的"架构"小节。
 
-## 开发
+## 开发和发布
 
-```bash
-make help          # 列出所有 make 目标
-make build         # 构建到 ./siti
-make test          # 跑单元测试
-make tidy          # go mod tidy + 校验
-make snapshot      # 本地 goreleaser dry-run（需要 brew install goreleaser）
+```sh
+make help
+make run ARGS=version
+make build
+make test PKG=. RUN=TestCLI/json-error
+make check
+make snapshot
+make verify-release
 ```
+
+日常用 `make test` 跑测试，可以按包和用例名筛选。`make smoke` 在临时目录里验证本机程序。`make check` 和 CI 执行同一套完整检查，包含格式、依赖、静态分析、构建、竞态测试和发布脚本。`make tidy` 只检查差异，依赖确实需要更新时再运行 `go mod tidy`。
+
+本地构建输出 `./siti`。提交前更新 `version.go` 的补丁号和 `CHANGELOG.md`。`make release-check` 离线检查版本与发布规则。`make snapshot` 用 GoReleaser 在 `dist/` 生成四份快照以及校验和，保留现有 Git 标签和远端发布。
+
+推送到 `main` 后，GitHub Actions 检查通过才会打标签并发布。发布任务回读四份归档，在当前平台运行已发布的程序，然后同步并复核 Homebrew 配方。要复验最新版，先执行 `git fetch --tags origin`，在对应提交运行 `make verify-release`，需要已登录的 `gh`。重跑已有正式版本会复用远端归档。
 
 完整开发指南、目录结构、新增命令规范见 [CLAUDE.md](./CLAUDE.md)。
 

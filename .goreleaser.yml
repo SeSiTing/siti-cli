@@ -2,6 +2,9 @@ version: 2
 
 project_name: siti-cli
 
+snapshot:
+  version_template: '{{ or (index .Env "SITI_SNAPSHOT_VERSION") .Version }}-snapshot-{{ .ShortCommit }}'
+
 before:
   hooks:
     # Use download (not tidy) — tidy mutates go.mod/go.sum which would diverge

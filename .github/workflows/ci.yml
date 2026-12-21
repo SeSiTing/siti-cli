@@ -19,20 +19,27 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
       - name: Install shell and listener test dependencies
         run: sudo apt-get update && sudo apt-get install -y fish zsh lsof
-      - name: Check module, format, generated command guide and release fixtures
+      - name: Run the same checks as local development
+        env:
+          CHECKOUT_REF: ${{ inputs.ref }}
         run: |
-          make tidy
-          test -z "$(gofmt -l cmd internal skills *.go)"
-          if test -f .github/test_release.py; then
-            python3 -B .github/test_release.py
-            go run . commands --markdown | diff -u skills/siti-shared/references/commands.md -
+          if [[ "$CHECKOUT_REF" = refs/tags/* ]] && ! grep -q '^check:' Makefile; then
+            # Pre-2.0.46 tags have no make check target.
+            make tidy
+            test -z "$(gofmt -l cmd internal skills *.go)"
+            if test -f .github/test_release.py; then
+              python3 -B .github/test_release.py
+              go run . commands --markdown | diff -u skills/siti-shared/references/commands.md -
+            fi
+            go build ./...
+            make vet test
+          else
+            make check
           fi
-      - run: go build ./...
-      - run: make vet
-      - run: make test
