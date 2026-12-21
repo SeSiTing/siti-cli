@@ -23,7 +23,7 @@
 | `commands` | 离线列出命令和可能影响 | read |
 | `config check` | 离线校验 YAML、场景引用与环境变量冲突 | read |
 | `config edit` | 用 VISUAL 或 EDITOR 编辑 YAML 草稿，通过校验后替换 | local_write |
-| `doctor` | 本机环境诊断，默认不访问外部服务 | read, local_probe |
+| `doctor` | 本机环境与 PATH 权限诊断，默认不访问外部服务 | read, local_probe |
 | `init` | 输出 shell wrapper 配置（添加到 shell 配置文件） | local_write |
 | `ip` | 显示内网和公网 IP 地址 | read, network_read |
 | `logs clean` | 递归预览并确认清理当前目录中的 *.log 文件 | local_write, destructive |

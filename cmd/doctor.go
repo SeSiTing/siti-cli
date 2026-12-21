@@ -281,24 +281,44 @@ func (r report) render(c *cobra.Command) error {
 
 func doctor(c *cobra.Command, _ []string) error {
 	r := report{Schema: "1", Tool: "siti", Version: c.Root().Version, Status: "ok", Offline: true}
-	all := !flagOn(c, "network") && !flagOn(c, "ai") && !flagOn(c, "tools") && !flagOn(c, "tunnel")
+	all := !flagOn(c, "network") && !flagOn(c, "ai") && !flagOn(c, "tools") && !flagOn(c, "tunnel") && !flagOn(c, "path")
 	if all {
 		r.add("system", "ok", runtime.GOOS+"/"+runtime.GOARCH, "")
 	}
+	// Check PATH before any helpers (git, ssh, version probes or integrations) can run.
+	showPath := all || flagOn(c, "tools") || flagOn(c, "path")
+	safePath := true
+	if showPath || flagOn(c, "network") || flagOn(c, "tunnel") || flagOn(c, "integrations") {
+		safePath = r.pathChecks(showPath, flagOn(c, "path"))
+	}
 	if all || flagOn(c, "network") {
-		r.networkChecks()
+		if safePath {
+			r.networkChecks()
+		} else {
+			r.add("network", "skipped", "unsafe_path", "siti doctor --path")
+		}
 	}
 	if all || flagOn(c, "ai") {
 		r.aiChecks(c.Context())
 	}
 	if all || flagOn(c, "tools") {
-		r.toolChecks(c.Context(), c.Name() == "doctor")
+		r.toolChecks(c.Context(), safePath && c.Name() == "doctor")
 	}
 	if all || flagOn(c, "tunnel") {
-		r.tunnelChecks()
+		if safePath {
+			r.tunnelChecks()
+		} else {
+			r.add("tunnel", "skipped", "unsafe_path", "siti doctor --path")
+		}
 	}
 	if flagOn(c, "integrations") {
-		r.integrations(c.Context())
+		if safePath {
+			r.integrations(c.Context())
+		} else {
+			for _, name := range tools.Native {
+				r.add("integration."+name, "skipped", "unsafe_path", "siti doctor --path")
+			}
+		}
 	}
 	if path, _ := c.Flags().GetString("compare"); path != "" {
 		if err := r.compare(path); err != nil {
@@ -309,7 +329,8 @@ func doctor(c *cobra.Command, _ []string) error {
 }
 
 func init() {
-	d := &cobra.Command{Use: "doctor", Short: "本机环境诊断，默认不访问外部服务", Args: cobra.NoArgs, RunE: doctor}
+	d := &cobra.Command{Use: "doctor", Short: "本机环境与 PATH 权限诊断，默认不访问外部服务", Args: cobra.NoArgs, RunE: doctor}
+	d.Flags().Bool("path", false, "检查 PATH 目录、软链接目标和上级目录的写权限")
 	for _, name := range []string{"network", "ai", "tools", "tunnel"} {
 		d.Flags().Bool(name, false, "检查 "+name)
 	}

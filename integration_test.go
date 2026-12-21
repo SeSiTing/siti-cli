@@ -23,6 +23,71 @@ func TestCLI(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
+	t.Run("path-permissions", func(t *testing.T) {
+		home, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(home, "shared\n\x1b[31m")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0777); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"git", "scutil", "ps", "ssh", "coder-cli", "bl-ops"} {
+			executable(t, filepath.Join(dir, name), `echo unexpected >> "$HOME/calls"`)
+		}
+		run := func(want int, args ...string) string {
+			t.Helper()
+			cmd := exec.Command(binary, append([]string{"doctor"}, args...)...)
+			cmd.Env = []string{"HOME=" + home, "PATH=" + dir}
+			out, err := cmd.Output()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want {
+				t.Fatalf("%v: %s %v", args, out, err)
+			}
+			if strings.Contains(string(out), home) || strings.ContainsRune(string(out), '\x1b') {
+				t.Fatalf("unexpected home or raw escape: %q", out)
+			}
+			return string(out)
+		}
+		text := run(0, "--path")
+		if !strings.Contains(text, `0777 "~/shared\n\x1b[31m"`) {
+			t.Fatal(text)
+		}
+		for _, args := range [][]string{{"--json"}, {"--tools", "--integrations", "--json"}, {"--network", "--json"}} {
+			out := run(0, args...)
+			if !json.Valid([]byte(out)) || !strings.Contains(out, `"id":"path.permissions","status":"warning"`) ||
+				!strings.Contains(out, `"status":"skipped","value":"unsafe_path"`) {
+				t.Fatal(out)
+			}
+		}
+		baseline := run(1, "--path", "--strict", "--json")
+		if !json.Valid([]byte(baseline)) || !strings.Contains(baseline, `"id":"path.world_writable.1"`) {
+			t.Fatal(baseline)
+		}
+		if _, err := os.Stat(filepath.Join(home, "calls")); !os.IsNotExist(err) {
+			t.Fatal("doctor executed a helper on unsafe PATH")
+		}
+		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0777 {
+			t.Fatal("doctor changed permissions")
+		}
+		report := filepath.Join(home, "before.json")
+		if err := os.WriteFile(report, []byte(baseline), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		after := run(0, "--path", "--strict", "--json")
+		if !strings.Contains(after, `"id":"path.permissions","status":"ok"`) || strings.Contains(after, "world_writable") {
+			t.Fatal(after)
+		}
+		diff := run(1, "--path", "--compare", report, "--strict", "--json")
+		if !strings.Contains(diff, `"differences":["path.permissions","path.world_writable.1"]`) {
+			t.Fatal(diff)
+		}
+	})
 	t.Run("upgrade", func(t *testing.T) {
 		home := t.TempDir()
 		log := filepath.Join(home, "log")

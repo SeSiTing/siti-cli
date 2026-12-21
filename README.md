@@ -35,6 +35,7 @@ bash / fish 把 `zsh` 替换为对应名称即可。
 siti status                            # 本机概览
 siti statusline                        # 适合提示符
 siti doctor --json                     # 本地诊断，默认不访问业务服务
+siti doctor --path --strict            # 只检查 PATH 权限，发现风险时返回 1
 siti doctor --tools --integrations      # 可选调用已安装的 bl-ops 和 coder-cli 的离线检查
 siti config check --strict             # 检查配置和引用
 siti ip --local                        # 不查询公网 IP
@@ -42,6 +43,8 @@ siti tools list                        # 工具来源、版本、重复安装
 siti tools which coder-cli
 siti tools doctor
 ```
+
+`siti doctor` 默认检查 PATH 目录、目录软链接的目标和沿途上级目录。发现对所有用户可写的目录、空项、相对路径或无法核实的路径时会报警，跳过依赖 PATH 的外部探测。加 `--path` 可单独查看详情，包括已跳过的缺失目录和系统限制写入的目录。检查只读，不会修改权限。
 
 两台电脑分别执行 `siti doctor --json`，把一份报告转移到另一台后运行 `siti doctor --compare baseline.json --json`。比较同一组参数的报告。默认警告不影响退出码，`--strict` 让差异或警告也返回失败。
 
