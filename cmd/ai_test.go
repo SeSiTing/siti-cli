@@ -15,6 +15,7 @@ func TestApplySwitchIncludesGrokEnvironment(t *testing.T) {
 	t.Setenv("ALI_API_KEY", "test-key")
 	t.Setenv("ALI_MODEL", "qwen3.8-max")
 	t.Setenv("ALI_GROK_BASE_URL", "https://coding.example/v1")
+	t.Setenv("SITI_SHELL", "posix")
 	buf := &evalBuffer{}
 	c := &cobra.Command{}
 	c.SetContext(context.WithValue(context.Background(), evalKey{}, buf))
@@ -30,6 +31,7 @@ func TestApplySwitchIncludesGrokEnvironment(t *testing.T) {
 	}, aiClients{claude: true, grok: true})
 
 	want := []string{
+		`unset ANTHROPIC_API_KEY;`,
 		`export ANTHROPIC_BASE_URL="$ALI_BASE_URL";`,
 		`export ANTHROPIC_AUTH_TOKEN="$ALI_API_KEY";`,
 		`export ANTHROPIC_MODEL="$ALI_MODEL";`,
@@ -53,6 +55,7 @@ func TestApplySwitchUsesBuiltInNonSecretDefaults(t *testing.T) {
 	t.Setenv("ALI_OPENAI_BASE_URL", "")
 	t.Setenv("ALI_CHAT_COMPLETIONS_BASE_URL", "")
 	t.Setenv("ALI_GROK_MODEL", "")
+	t.Setenv("SITI_SHELL", "posix")
 	buf := &evalBuffer{}
 	c := &cobra.Command{}
 	c.SetContext(context.WithValue(context.Background(), evalKey{}, buf))

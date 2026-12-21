@@ -1,115 +1,107 @@
-# Push to main → detect version bump in version.go → create git tag → goreleaser
-#
-# Flow:
-#   1. Extract numeric version from `var version = "X.Y.Z"` (skip if "dev").
-#   2. If tag vX.Y.Z does not exist, create and push it.
-#   3. Run goreleaser, which reads the tag and produces:
-#        - cross-compiled binaries (darwin/linux × amd64/arm64)
-#        - GitHub release with checksums
-#        - Homebrew Formula update committed to this same tap repo
 name: Publish on Version Bump
 
 on:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: siti-cli-publish
+  cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+
   publish:
-    # Skip bot commits (goreleaser pushes Formula updates as github-actions[bot])
-    if: github.actor != 'github-actions[bot]'
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Verify version and target commit
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .github/release.py "$RUNNER_TEMP/release.py"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            git checkout --detach "refs/tags/$RELEASE_TAG"
+            git merge-base --is-ancestor HEAD origin/main
+          fi
+          python3 -B "$RUNNER_TEMP/release.py" verify >> "$GITHUB_OUTPUT"
+          # Legacy tags shipped an obsolete GoReleaser tap publisher.
+          sed '/^brews:/,$d' .goreleaser.yml > "$RUNNER_TEMP/goreleaser.yml"
 
       - uses: actions/setup-go@v5
+        if: steps.version.outputs.skip == 'false'
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Extract version from version.go
-        id: version
-        run: |
-          # Match only real var declaration (skip example lines in comments).
-          VERSION=$(grep -E '^var version = "[0-9]+\.[0-9]+\.[0-9]+"' version.go | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
-          if [ -z "$VERSION" ]; then
-            echo "version.go has 'dev' or non-semver — nothing to release."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "Detected version: v$VERSION"
-          fi
-
-      - name: Validate semver bump (patch auto / minor+major need confirmation)
+      - uses: goreleaser/goreleaser-action@v6
         if: steps.version.outputs.skip == 'false'
-        env:
-          NEW_VERSION: ${{ steps.version.outputs.version }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-        run: |
-          set -e
-          LAST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
-          if [ -z "$LAST_TAG" ]; then
-            echo "No prior tag — first release, allowing $NEW_VERSION."
-            exit 0
-          fi
-          OLD="${LAST_TAG#v}"
-          IFS='.' read -r OX OY OZ <<< "$OLD"
-          IFS='.' read -r NX NY NZ <<< "$NEW_VERSION"
-          if [ "$NX" = "$OX" ] && [ "$NY" = "$OY" ]; then
-            echo "Patch bump $OLD → $NEW_VERSION ✓"
-          elif [ "$NX" = "$OX" ]; then
-            if echo "$COMMIT_MSG" | grep -q '\[minor-bump\]'; then
-              echo "Minor bump $OLD → $NEW_VERSION ✓ (confirmed by [minor-bump])"
-            else
-              echo "::error::Minor bump $OLD → $NEW_VERSION requires [minor-bump] in commit message."
-              exit 1
-            fi
-          else
-            if echo "$COMMIT_MSG" | grep -q '\[major-bump\]'; then
-              echo "Major bump $OLD → $NEW_VERSION ✓ (confirmed by [major-bump])"
-            else
-              echo "::error::Major bump $OLD → $NEW_VERSION requires [major-bump] in commit message."
-              exit 1
-            fi
-          fi
-
-      - name: Check if tag already exists
-        id: check_tag
+        with:
+          version: v2.20.6
+          install-only: true
+      - name: Validate release configuration before tagging
         if: steps.version.outputs.skip == 'false'
+        run: goreleaser check "$RUNNER_TEMP/goreleaser.yml"
+      - name: Create release tag
+        if: steps.version.outputs.skip == 'false' && inputs.tag == ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if git ls-remote --tags origin "refs/tags/v$VERSION" | grep -q .; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Tag v$VERSION already exists — skipping release."
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # goreleaser requires the tag to exist on HEAD. Create and push it first.
-      - name: Create and push tag
-        if: steps.version.outputs.skip == 'false' && steps.check_tag.outputs.exists == 'false'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          git config user.name  "github-actions[bot]"
+          git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v$VERSION" -m "Release v$VERSION"
-          git push origin "v$VERSION"
-
-      - name: Run goreleaser
-        if: steps.version.outputs.skip == 'false' && steps.check_tag.outputs.exists == 'false'
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          version: latest
-          args: release --clean
+          git push origin "refs/tags/v$VERSION"
+      - name: Build and publish archives
+        if: steps.version.outputs.skip == 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # PAT with `contents: write` to push Formula updates to this tap repo.
-          # See README — must be set in repo Secrets.
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: goreleaser release --clean --config "$RUNNER_TEMP/goreleaser.yml"
+      - name: Verify all four archives and render Formula
+        if: steps.version.outputs.skip == 'false' && steps.version.outputs.tap == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 -B "$RUNNER_TEMP/release.py" formula "$VERSION" dist > "$RUNNER_TEMP/siti-cli.rb"
+          ruby -c "$RUNNER_TEMP/siti-cli.rb"
+      - name: Check out Homebrew tap
+        if: steps.version.outputs.skip == 'false' && steps.version.outputs.tap == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: SeSiTing/homebrew-tap
+          ref: main
+          path: .tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: Update only the siti-cli Formula
+        if: steps.version.outputs.skip == 'false' && steps.version.outputs.tap == 'true'
+        working-directory: .tap
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/siti-cli.rb" Formula/siti-cli.rb
+          git add -- Formula/siti-cli.rb
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "siti-cli v$VERSION"
+          git push origin HEAD:main

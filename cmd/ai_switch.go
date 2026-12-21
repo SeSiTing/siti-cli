@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/SeSiTing/siti-cli/internal/ai"
 	"github.com/SeSiTing/siti-cli/internal/config"
 	"github.com/SeSiTing/siti-cli/internal/shell"
 	"github.com/spf13/cobra"
@@ -39,9 +40,21 @@ var aiSwitchCmd = &cobra.Command{
 		}
 
 		providerName := ""
-		if len(args) > 0 {
+		if flagOn(c, "best") {
+			if len(args) != 0 {
+				return fmt.Errorf("--best 和服务商名称不可同时使用")
+			}
+			selected, err := recommend(c, providers, aiSwitchClient)
+			if err != nil {
+				return err
+			}
+			providerName = selected.Name
+		} else if len(args) > 0 {
 			providerName = strings.ToUpper(args[0])
 		} else {
+			if wantsJSON(c) || flagOn(c, "dry-run") {
+				return fmt.Errorf("请指定服务商或 --best")
+			}
 			providerName, err = selectProvider(providers, config.CurrentProvider(providers))
 			if err != nil || providerName == "" {
 				return err
@@ -57,34 +70,7 @@ var aiSwitchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if err := preflightSwitch(p, clients); err != nil {
-			return err
-		}
-
-		if clients.grok {
-			if _, _, err := config.EnsureGrokProvider(p); err != nil {
-				return fmt.Errorf("初始化 Grok 配置失败: %w", err)
-			}
-		}
-		if clients.codex {
-			path, backup, changed, err := applyCodexSwitch(p)
-			if err != nil {
-				return err
-			}
-			if changed {
-				printErr("✓ Codex 已全局切换到 %s / %s", p.DisplayName(), p.CodexModel())
-				printErr("  配置: %s", path)
-				printErr("  备份: %s", backup)
-			} else {
-				printErr("✓ Codex 已是 %s / %s", p.DisplayName(), p.CodexModel())
-			}
-			printErr("! 影响 Codex CLI、Desktop 与 IDE；重启已运行的 Codex 后生效")
-		}
-		if clients.claude || clients.grok {
-			applyShellSwitch(c, p, clients)
-			printErr("✓ 当前 shell 已切换到 %s (%s)", p.DisplayName(), selectedShellClients(clients))
-		}
-		return nil
+		return selectClients(c, p, clients)
 	},
 }
 
@@ -107,12 +93,9 @@ func availableProviders() (config.ProviderList, error) {
 }
 
 func preflightSwitch(p config.Provider, clients aiClients) error {
-	if (clients.claude || clients.grok) && os.Getenv("SITI_WRAPPER") == "" && os.Getenv("SITI_EVAL_FILE") == "" {
-		return fmt.Errorf("shell wrapper 未加载，当前 shell 无法切换\n请运行: eval \"$(siti init %s)\"", detectShell())
-	}
 	if clients.claude {
-		if p.BaseURL() == "" {
-			return fmt.Errorf("未找到 %s 的 Claude Base URL", p.DisplayName())
+		if _, err := ai.Endpoint(p.BaseURL()); err != nil {
+			return fmt.Errorf("服务商 %s 的 Claude 地址无效: %w", p.DisplayName(), err)
 		}
 		if err := requireEnvKey(p.AuthTokenVar); err != nil {
 			return err
@@ -121,6 +104,9 @@ func preflightSwitch(p config.Provider, clients aiClients) error {
 	if clients.grok {
 		if !p.SupportsGrok() {
 			return fmt.Errorf("服务商 '%s' 未配置 Grok Chat Completions 端点", p.DisplayName())
+		}
+		if _, err := ai.Endpoint(p.GrokBaseURL()); err != nil {
+			return err
 		}
 		if err := requireEnvKey(p.GrokAuthTokenVar); err != nil {
 			return err
@@ -132,6 +118,9 @@ func preflightSwitch(p config.Provider, clients aiClients) error {
 		}
 		if !p.SupportsCodex() {
 			return fmt.Errorf("服务商 '%s' 未配置 Responses-compatible Codex 端点", p.DisplayName())
+		}
+		if _, err := ai.Endpoint(p.CodexBaseURL()); err != nil {
+			return err
 		}
 		has, err := config.HasCredential(p.DisplayName())
 		if err != nil {
@@ -161,6 +150,7 @@ func applyShellSwitch(c *cobra.Command, p config.Provider, clients aiClients) {
 	lines := make([]string, 0, 12)
 	if clients.claude {
 		lines = append(lines,
+			shell.Unset("ANTHROPIC_API_KEY"),
 			exportResolved("ANTHROPIC_BASE_URL", p.BaseURLVar, p.BaseURLDefault),
 			shell.ExportRef("ANTHROPIC_AUTH_TOKEN", p.AuthTokenVar),
 		)
@@ -185,16 +175,16 @@ func exportResolved(target, source, fallback string) string {
 	return shell.Export(target, fallback)
 }
 
-func applyCodexSwitch(p config.Provider) (string, string, bool, error) {
+func prepareCodexSwitch(p config.Provider) (config.ClientChange, error) {
 	binary, err := exec.LookPath("siti")
 	if err != nil {
-		return "", "", false, fmt.Errorf("找不到 siti 可执行文件，无法配置 Codex 凭证助手")
+		return config.ClientChange{}, fmt.Errorf("找不到 siti 可执行文件，无法配置 Codex 凭证助手")
 	}
 	binary, err = filepath.Abs(binary)
 	if err != nil {
-		return "", "", false, err
+		return config.ClientChange{}, err
 	}
-	return config.ApplyCodexConfig(config.CodexProviderConfig{
+	return config.PrepareCodex(&config.CodexProviderConfig{
 		ProviderName: p.DisplayName(),
 		DisplayName:  p.DisplayName() + " via siti-cli",
 		BaseURL:      p.CodexBaseURL(),

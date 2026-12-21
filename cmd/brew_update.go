@@ -46,7 +46,7 @@ func runBrewUpdateAttempt() (string, error) {
 	var stderr bytes.Buffer
 	cmd := exec.Command("brew", "update")
 	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = os.Stderr
 	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
 	err := cmd.Run()
 	return stderr.String(), err

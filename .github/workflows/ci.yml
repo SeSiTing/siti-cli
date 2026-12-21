@@ -1,36 +1,38 @@
-# PR / push checks: build, vet, test, and ensure go.mod is tidy.
-# This is the gate before main; the publish workflow assumes these pass.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Verify go.mod is tidy
+      - name: Install shell and listener test dependencies
+        run: sudo apt-get update && sudo apt-get install -y fish zsh lsof
+      - name: Check module, format, generated command guide and release fixtures
         run: |
-          go mod tidy
-          if ! git diff --exit-code go.mod go.sum; then
-            echo "::error::go.mod / go.sum is not tidy. Run 'go mod tidy' locally."
-            exit 1
+          make tidy
+          test -z "$(gofmt -l cmd internal skills *.go)"
+          if test -f .github/test_release.py; then
+            python3 -B .github/test_release.py
+            go run . commands --markdown | diff -u skills/siti-shared/references/commands.md -
           fi
-
-      - name: Build
-        run: go build ./...
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test -race -count=1 ./...
+      - run: go build ./...
+      - run: make vet
+      - run: make test

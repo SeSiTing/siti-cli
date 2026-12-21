@@ -14,10 +14,10 @@
 
 | 领域 | 选型 |
 |---|---|
-| 语言 | Go 1.24+ |
+| 语言 | Go 1.26.2+（以 `go.mod` 为准） |
 | CLI 框架 | [spf13/cobra](https://github.com/spf13/cobra) |
 | 交互 UI | [charmbracelet/huh](https://github.com/charmbracelet/huh)（Charm 系，活跃） |
-| 配置发现 | AI provider 解析 `~/.zshenv` / `~/.zshrc`；network/tunnel profile 解析 `~/.siti/{network,tunnels}/*.yaml` |
+| 配置发现 | AI provider 解析 `~/.zshenv` / `~/.zshrc`；配置文件位于 `~/.siti/{network,tunnels,profiles}/*.yaml` |
 | 测试 | 标准库 `testing` + golden 文件 snapshot |
 | 发布 | [goreleaser](https://goreleaser.com/) — 交叉编译 + Formula 自动更新 |
 
@@ -61,7 +61,7 @@ go run . ai list   # 直接跑某个命令
 #### CI 门禁
 
 `publish-on-version-bump.yml` 会对比上一个 git tag 与新版本：
-- 仅 patch 升级：直接放行
+- 仅 patch 升级必须严格 +1，并有对应日期的 CHANGELOG 条目。构建、vet、测试、依赖检查和命令文档检查通过后才能发布。
 - minor 升级：要求 commit message 含 `[minor-bump]`
 - major 升级：要求 commit message 含 `[major-bump]`
 - 不满足则发版任务失败，强制人工确认
@@ -74,36 +74,19 @@ GitHub Actions 自动：
 补救：tag 已存在但 release 漏发 → Actions → "Release from Tag" → 手动跑。
 
 **所需 secrets**（仓库 Settings → Secrets and variables → Actions）：
-- `HOMEBREW_TAP_TOKEN`：fine-grained PAT，对本仓库 contents: write 权限（同仓库其实 GITHUB_TOKEN 也够，留 PAT 是为了将来分离 tap）
+- `HOMEBREW_TAP_TOKEN` 仅需对单独的 `SeSiTing/homebrew-tap` 仓库有 contents 写权限。当前源码仓库由 `GITHUB_TOKEN` 发布。
+- `.github/release.py` 检查版本、提交和标签，校验四份归档后生成 Formula。手动补发旧版不会将 tap 回退到旧版。
 
 ## 架构
 
-### 核心机制：exit-10 协议
+### Shell 环境变更使用 exit-10 协议
 
-部分命令（`ai switch`、`ai clear`、`proxy on/off`）需要修改**调用方**父 shell 的环境变量。
-子进程没法改父进程环境，所以约定：
+- `siti init` 生成的 wrapper 用 `mktemp` 创建私有空文件，传入 `SITI_EVAL_FILE` 和 `SITI_SHELL`。
+- `cmd.Execute` 保存文件路径并从环境移除，避免子进程继承。`Eval(c, lines...)` 只排队受控语句，涉及持久写入时先调用 `prepareEval(c)`。
+- `Execute` 完成后返回 10，只有文件非空且返回码为 10 时，wrapper 才会加载它。子进程直接返回 10 时保留原始退出状态。
+- stdout 只承载业务输出，绝不作为 Shell 脚本执行。`os.Exit` 只出现于 `main.go`。失败时 wrapper 删除临时文件并保留错误码。
+- `internal/shell` 为 Bash/Zsh 和 Fish 生成对应语句，变更时同步 golden 和真实 Shell 集成测试。
 
-```
-用户运行: siti proxy on
-  ↓
-shell 函数 wrapper（由 `siti init zsh` 输出 + 用户 source）
-  ↓ 调用真正的二进制并捕获 stdout / stderr / exit code
-binary: cmd/proxy.go RunE
-  ↓ 通过 cmd.Eval(c, shell.Export(...)) 把 shell 语句存入 context buffer
-  ↓ return nil
-cmd/root.go Execute()
-  ↓ 检测 buffer 非空 → 打印到 stdout → return 10 → main.go os.Exit(10)
-wrapper 看到 exit 10
-  ↓ eval stdout（信任契约，不做白名单过滤）
-  ↓ stderr 透传给用户
-  ↓ return 0   ← 关键：让 `siti ai switch && echo ok` 正常工作
-```
-
-设计要点：
-- `EvalBuffer` **不实现 error 接口**——eval 通道与 error 通道解耦
-- wrapper **不 grep 过滤** stdout——Go 端是单一真源
-- `os.Exit` 在全项目**只出现一次**（`main.go`）
-- stderr 永远是给人看的，stdout 在 exit 10 时永远是 shell 代码
 - `brew update` 只对明确的瞬时网络错误重试一次；证书、权限和 tap 信任错误不得重试
 - 内置 `studio` tunnel preset 使用 SSH Host alias `mac-studio`，可被 `~/.siti/tunnels/studio.yaml` 同名覆盖
 - 内置 `blacklake-proxy` network preset 要求用户先手动连接 `blacklake`，保留当前 DHCP IPv4 和子网掩码，仅替换为 `172.16.40.2` 网关/DNS；不负责切换 Wi-Fi，可被同名 YAML 覆盖。YAML 支持 `ssid`、`ipv4.address: current` 和 `ipv4.subnet_mask: current`。`net reset` 无条件强制恢复当前 Wi-Fi service 的 DHCP/自动 DNS，active 文件不能阻止恢复
@@ -113,7 +96,7 @@ wrapper 看到 exit 10
 ```
 .
 ├── main.go                       # os.Exit(cmd.Execute(version))
-├── version.go                    # var version = "dev"（CI 检测 + ldflags 注入双角色）
+├── version.go                    # 源码自带正式版本（CI 检测 + ldflags 注入双角色）
 ├── go.mod / go.sum
 ├── Makefile
 ├── README.md / CHANGELOG.md / CLAUDE.md / AGENTS.md / LICENSE
@@ -132,10 +115,19 @@ wrapper 看到 exit 10
 │   ├── version.go                # siti version
 │   ├── net.go                    # siti net apply/reset/status/list/check
 │   ├── tunnel.go                 # siti tunnel up/down/status/list
-│   ├── ip.go / port.go / logs.go / brew.go / upgrade.go
+│   ├── ip.go / port.go / logs.go / brew.go / upgrade*.go
+│   ├── catalog.go / doctor.go / tools.go / skills.go / output.go
+│   ├── config.go / run.go / profile*.go / net_diagnose.go
 │   └── util.go                   # 公用工具：lookupEnv / firstNonEmpty
 │
+├── skills/                       # 嵌入版本匹配的操作说明和命令目录
+├── integration_test.go           # 真实二进制、临时 HOME、Shell 和替身工具
 ├── internal/
+│   ├── ai/                       # 协议探测及 ccusage 解析
+│   ├── diagnose/                 # HTTPS 分段诊断
+│   ├── ports/                    # TCP 监听者和进程复核
+│   ├── profile/                  # 场景和引用校验
+│   ├── tools/                    # 工具来源、版本与更新协议
 │   ├── shell/
 │   │   ├── eval.go               # Export/ExportRef/Unset/SourceIf 字符串 helper
 │   │   ├── eval_test.go
@@ -164,7 +156,7 @@ wrapper 看到 exit 10
     └── siti.bash
 ```
 
-故意**不存在**：`bin/`、`src/`、`scripts/`、`docs/`、`Formula/`（goreleaser 写到 tap 仓库的 Formula 目录）。
+故意**不存在**：`bin/`、`src/`、`scripts/`、`docs/`、`Formula/`（发布工作流只更新外部 tap 仓库里的 Formula）。
 
 ### 新增命令规范
 
@@ -198,9 +190,10 @@ func init() { rootCmd.AddCommand(fooCmd) }
 ```
 
 约定：
-- stdout 给机器读（exit 10 时是 shell 代码，否则是 `siti ai list` 这类纯输出）
-- stderr 给人读（`printErr("✓ 已切换到 %s", name)`）
-- `return nil` 表示成功；返回 error 由 cobra 自动打到 stderr 并以 exit 1 结束
+- stdout 保留给结果，`--json` 用 `writeJSON`。参数解析或数量错误返回 2，执行失败返回 1。`run` 透传子进程状态。
+- stderr 输出诊断，机器模式下最终错误使用分类和退出码，避免返回原始凭证或参数。
+- 在 `cmd/catalog.go` 标注可能的影响、交互和授权要求。运行 `go run . commands --markdown > skills/siti-shared/references/commands.md` 同步目录。
+- 升级预览不得刷新索引、执行更新、清理或写失败记录。原生工具只对版本检查协议通过的程序执行更新。
 
 ### AI 服务商发现
 
@@ -226,7 +219,7 @@ func init() { rootCmd.AddCommand(fooCmd) }
 
 - 所有 `internal/` 包**应有测试**
 - `internal/shell/wrapper_test.go` 用 golden 文件做 snapshot；改 wrapper 后跑 `go test ./internal/shell -update` 刷新
-- `cmd/` 层不强求测试（cobra 部分主要靠手动验证）
+- `cmd/` 的写入、预览、验收和错误路径应覆盖自动化测试。涉及真实 Shell 时用临时 HOME，外部更新与线上服务用替身或本地测试服务器。
 - 提交前必跑 `make test && make tidy`
 
 ## 输出风格规范（CLI 文案）
@@ -253,7 +246,7 @@ func init() { rootCmd.AddCommand(fooCmd) }
 - 区块标题用纯文本：`LAN:` `WAN:` `当前代理状态:`，不用 `🌐 内网 IP:`
 - 不写"花式"装饰：删除 `🍺` `🧹` `📦` `💾` `🚀` 等表情
 - 时间用纯文字：`took 1.2s` 不用 `⏱`
-- stderr 走人类可读格式；stdout 走机器可解析格式（exit-10 时为 shell 代码）
+- stdout 只输出命令结果，诊断写到 stderr。禁止混入临时 shell 语句。
 - 所有现有文件已按此规范统一，新增命令必须沿用
 
 ## 编辑约束
@@ -266,4 +259,4 @@ func init() { rootCmd.AddCommand(fooCmd) }
 
 ## 当前已知技术债
 
-无。上一轮重构清理完毕。
+- Wi-Fi 系统写入、付费推理、真实发布与真实软件升级需要单独的受控验证。常规测试避免修改开发机和外部服务。

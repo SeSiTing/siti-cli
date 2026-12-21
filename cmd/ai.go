@@ -75,7 +75,7 @@ func selectProvider(providers config.ProviderList, current string) (string, erro
 	for _, p := range providers {
 		label := p.DisplayName()
 		if p.DisplayName() == current {
-			label += " ← 当前"
+			label += " → 当前"
 		}
 		options = append(options, huh.NewOption(label, p.Name))
 	}
@@ -113,6 +113,7 @@ func parseAIClients(value string, defaults aiClients) (aiClients, error) {
 }
 
 func init() {
+	aiDoctorCmd.Flags().Bool("strict", false, "警告也视为失败")
 	aiSwitchCmd.Flags().StringVar(&aiSwitchClient, "client", "default", "切换客户端: claude, grok, codex, all")
 	aiClearCmd.Flags().StringVar(&aiClearClient, "client", "default", "清除客户端: claude, grok, codex, all")
 	aiCurrentCmd.Flags().StringVar(&aiCurrentClient, "client", "all", "查看客户端: claude, grok, codex, all")

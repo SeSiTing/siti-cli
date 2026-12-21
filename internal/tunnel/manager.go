@@ -22,7 +22,7 @@ type execCommandRunner struct{}
 func (execCommandRunner) Run(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
@@ -56,7 +56,7 @@ type ForwardStatus struct {
 type StatusResult struct {
 	Profile  Profile
 	Running  bool
-	Detail   string
+	Detail   string `json:"-"`
 	Forwards []ForwardStatus
 }
 
@@ -188,7 +188,7 @@ func (m *Manager) status(name string, profile Profile) StatusResult {
 	for _, forward := range profile.Forwards {
 		result.Forwards = append(result.Forwards, ForwardStatus{
 			Forward:   forward,
-			Reachable: m.reachable(forward.LocalPort),
+			Reachable: err == nil && m.reachable(forward.LocalPort),
 		})
 	}
 	return result
@@ -221,4 +221,19 @@ func localPortReachable(port int) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+// MasterRunning avoids opening a forwarded connection during local diagnostics.
+func (m *Manager) MasterRunning(name string) (bool, error) {
+	profile, err := ReadProfile(m.ConfigDir, name)
+	if err != nil {
+		return false, err
+	}
+	if _, err := os.Stat(m.socketPath(name)); os.IsNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	_, err = m.runner.Output(m.ssh, "-S", m.socketPath(name), "-O", "check", profile.Target)
+	return err == nil, nil
 }

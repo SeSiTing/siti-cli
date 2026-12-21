@@ -310,7 +310,7 @@ func CurrentProvider(providers ProviderList) string {
 		return ""
 	}
 	for _, p := range providers {
-		if v := os.Getenv(p.BaseURLVar); v != "" && v == current {
+		if v := p.BaseURL(); v != "" && v == current {
 			return p.DisplayName()
 		}
 	}

@@ -8,7 +8,7 @@ before:
     # from what's committed. Local devs run `make tidy` before pushing.
     - go mod download
     # Regenerate completions from cobra so the archive always ships current ones.
-    - sh -c 'mkdir -p completions && go run . completion zsh > completions/_siti && go run . completion bash > completions/siti.bash'
+    - sh -c 'mkdir -p completions && go run . completion zsh > completions/_siti && go run . completion bash > completions/siti.bash && go run . completion fish > completions/siti.fish'
 
 builds:
   - id: siti
@@ -31,6 +31,7 @@ archives:
     files:
       - completions/_siti
       - completions/siti.bash
+      - completions/siti.fish
       - README.md
       - CHANGELOG.md
 
@@ -46,27 +47,3 @@ changelog:
       - "^chore:"
       - Merge pull request
       - Merge branch
-
-brews:
-  - name: siti-cli
-    # This tap repo must exist: github.com/SeSiTing/homebrew-siti-cli
-    # HOMEBREW_TAP_TOKEN needs write access to that repo.
-    repository:
-      owner: SeSiTing
-      name: homebrew-tap
-      branch: main
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    directory: Formula
-    homepage: "https://github.com/SeSiTing/homebrew-siti-cli"
-    description: "个人命令行工具集"
-    license: "MIT"
-    install: |
-      bin.install "siti"
-      zsh_completion.install "completions/_siti" => "_siti"
-      bash_completion.install "completions/siti.bash" => "siti"
-    caveats: |
-      首次安装后运行以下命令配置 shell wrapper：
-        siti init zsh --auto
-        source ~/.zshrc
-    test: |
-      assert_match version.to_s, shell_output("#{bin}/siti --version")

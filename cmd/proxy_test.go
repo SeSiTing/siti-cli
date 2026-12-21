@@ -354,3 +354,57 @@ func setGitConfig(t *testing.T, key, value string) {
 		t.Fatalf("git config %s: %v: %s", key, err, out)
 	}
 }
+
+func TestGitProxyPartialChange(t *testing.T) {
+	for _, enable := range []bool{true, false} {
+		dir := t.TempDir()
+		t.Setenv("GIT_CONFIG_GLOBAL", dir+"/gitconfig")
+		real, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SITI_REAL_GIT", real)
+		setGitConfig(t, "http.https://example.com.proxy", "http://other")
+		if !enable {
+			if err := enableGlobalGitProxy(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script := `#!/bin/sh
+case "$*" in *" https.proxy "*) exit 7;; esac
+exec "$SITI_REAL_GIT" "$@"
+`
+		if err := os.WriteFile(dir+"/git", []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		before, err := globalGitProxies()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := os.Getenv("PATH")
+		t.Setenv("PATH", dir+":"+saved)
+		if _, err := applyGitProxy(enable); err == nil {
+			t.Fatal("expected second key failure")
+		}
+		t.Setenv("PATH", saved)
+		after, err := globalGitProxies()
+		if err != nil || len(before) != len(after) {
+			t.Fatal(before, after, err)
+		}
+		for _, entry := range before {
+			found := false
+			for _, e := range after {
+				if e == entry {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("lost key", entry.key)
+			}
+		}
+		setGitConfig(t, "http.proxy", "http://user:secret@unmanaged")
+		if _, err := applyGitProxy(enable); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatal(err)
+		}
+	}
+}

@@ -1,7 +1,6 @@
 # siti-cli
 
-个人命令行工具集：AI 服务商配置切换、代理管理、网络配置、端口管理等。
-macOS / Linux 通用，Go 实现。
+在 macOS 和 Linux 上管理本机开发环境，包括 AI 客户端、终端代理、隧道、端口、工作场景和工具升级。系统 Wi-Fi 配置需要 macOS。
 
 [![CI](https://github.com/SeSiTing/siti-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/SeSiTing/siti-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -21,7 +20,7 @@ brew tap SeSiTing/tap
 brew install siti-cli
 ```
 
-安装后**必须**配置 shell wrapper（一次性，让 `ai switch` / `proxy on` 能改父 shell 环境）：
+需要让 `ai switch`、`profile apply` 或 `proxy on` 修改当前终端时，先加载 shell wrapper。升级后重新加载，以使用新版退出码处理。
 
 ```bash
 siti init zsh --auto
@@ -30,63 +29,127 @@ source ~/.zshrc
 
 bash / fish 把 `zsh` 替换为对应名称即可。
 
-## 升级 / 卸载
+## 先查看本机状态
 
 ```bash
-brew upgrade siti-cli   # 或 siti upgrade
-siti upgrade --bl-ops   # 刷新 bl-ops（优先识别 uv editable 安装）
-siti upgrade --all      # self + brew + npm + bl-ops
-brew uninstall siti-cli # 卸载后手动删除 ~/.zshrc 里的 wrapper 行
+siti status                            # 本机概览
+siti statusline                        # 适合提示符
+siti doctor --json                     # 本地诊断，默认不访问业务服务
+siti doctor --tools --integrations      # 可选调用已安装的 bl-ops 和 coder-cli 的离线检查
+siti config check --strict             # 检查配置和引用
+siti ip --local                        # 不查询公网 IP
+siti tools list                        # 工具来源、版本、重复安装
+siti tools which coder-cli
+siti tools doctor
 ```
 
-## 命令一览
+两台电脑分别执行 `siti doctor --json`，把一份报告转移到另一台后运行 `siti doctor --compare baseline.json --json`。比较同一组参数的报告。默认警告不影响退出码，`--strict` 让差异或警告也返回失败。
+
+## 升级由原安装渠道负责
 
 ```bash
-siti --help                 # 查看所有命令
-siti version                # 显示版本（也可用 -v / --version）
-
-# AI 服务商
-siti ai list                # 列出可用服务商
-siti ai current             # 显示 Claude / Grok / Codex 当前配置
-siti ai switch [name]       # 默认切换当前 shell 的 Claude + Grok
-siti ai switch bailian --client codex  # 全局切换 Codex
-siti ai doctor              # 检查环境变量、系统凭证和配置
-siti ai test                # 测试当前 Claude API 连通性
-siti ai clear               # 清除当前 shell 的 Claude + Grok 变量
-siti ai clear --client codex            # 恢复 Codex 原有全局配置
-
-# 代理 (127.0.0.1:7890)
-siti proxy on                 # Clash Verge：当前终端开启（Git/Homebrew/curl）
-siti proxy off                # 软路由：当前终端关闭
-siti proxy git on / off       # 高级：只管理持久的 Git 全局代理
-siti proxy status             # 查看终端、Git、系统代理及 Clash/TUN 状态
-
-# 端口 / 网络 / 日志
-siti port kill 3000 8080    # 释放端口（支持 --dev/--db/--web 预设）
-siti net apply blacklake-proxy  # 在已连接 blacklake 时应用代理网络配置（macOS）
-siti net reset              # 强制恢复 DHCP 和自动 DNS
-siti net status             # 查看当前 siti 管理的网络配置
-siti net list               # 列出内置和 ~/.siti/network/*.yaml profile
-siti net check              # ping baidu/google/github
-siti tunnel up studio       # 后台启动 Studio 本地转发
-siti tunnel status studio   # 查看 tunnel 和本地端口状态
-siti tunnel down studio     # 关闭 siti 管理的 SSH tunnel
-siti tunnel list            # 列出 ~/.siti/tunnels/*.yaml
-siti ip                     # 内网 + 公网 IP
-siti logs clean             # 清理当前目录 *.log
-
-# Homebrew & 自身
-siti brew up                # brew update + upgrade + cleanup 一键
-siti upgrade                # 默认升级 self + brew + npm
-siti upgrade --self         # 仅升级 siti-cli 自身
-siti upgrade --bl-ops       # 升级或刷新 bl-ops
-siti upgrade --all          # 升级 self + brew + npm + bl-ops
-siti init zsh|bash|fish     # 输出 shell wrapper
+siti version --check                   # GitHub 正式版本和更新说明
+siti upgrade --dry-run --json          # 默认 self + brew + npm
+siti upgrade --all --dry-run           # 额外包含已安装的 bl-ops 和 coder-cli
+siti upgrade --tools                   # 只更新原生安装的两种工具
+siti upgrade --bl-ops                  # 单独检查、更新、复核版本
+siti upgrade --coder-cli
+siti upgrade --only-failed --dry-run   # 上次仍未解决的失败阶段
+siti upgrade --all --exclude self,brew:node,npm:@scope/pkg --dry-run
+siti brew up --dry-run                 # 共用 Homebrew 实现
+siti upgrade --self                    # 只升级自身
+brew uninstall siti-cli
 ```
+
+预览可以访问版本服务，Homebrew 只用本地索引。预览不会更新索引、安装、清理或保存失败记录。正式升级跳过固定版本的软件包，npm 使用 `wanted`。升级自身后按提示重跑剩余目标。只有显式 `--cleanup` 才会在成功升级并验证后额外执行 `brew autoremove` 和 `brew cleanup --prune=all`。
+
+`bl-ops` 和 `coder-cli` 是可选工具。原生安装用各自的 `update --check` 和 `update`，版本或协议异常时停止该阶段。通过包管理器安装的版本不走原生更新，也不会自动安装 Python 副本。
+
+## 预览端口、日志和网络操作
+
+```bash
+siti port list --dev --json
+siti port who 3000                     # TCP 监听者、工作树与分支
+siti port watch 3000 --count 3
+siti port free 3000                    # 尝试绑定后立即释放
+siti port next 3000
+siti port kill 3000 --check
+siti logs clean --older-than 7d --min-size 10M --dry-run
+siti proxy status --json
+siti proxy git off --dry-run
+siti net diagnose github.com --json
+siti net diagnose --preset brew
+siti net diff blacklake-proxy
+siti tunnel up studio --dry-run
+siti tunnel check studio --strict
+```
+
+`port kill` 只选择 TCP 监听者，确认后发送 TERM。只有传入 `--force` 才可能在等待和再次核对进程后发送 KILL。`--all` 要求逐个确认，`--yes` 必须指定端口或端口组。`logs clean` 递归检查当前目录的 `*.log`，跳过符号链接和 Git 元数据。脚本实际清理必须限定目标并显式传入 `--yes`。
+
+## 单次命令和工作场景
+
+```bash
+siti run --ai ali --proxy on -- claude
+siti run --ai bailian -- codex --version
+siti config edit profile office
+siti profile diff office --json
+siti run --profile office -- claude
+siti profile apply office              # 默认只预览
+siti profile apply office --apply      # 应用到当前终端和选定的持久目标
+siti profile current
+```
+
+`config edit` 通过 `VISUAL` 或 `EDITOR` 编辑草稿，校验后替换。`~/.siti/profiles/office.yaml` 的最小示例为
+
+```yaml
+version: 1
+name: office
+proxy:
+  terminal: "on"
+ai:
+  claude: ali
+```
+
+`run` 仅将终端代理和对应客户端的 AI 设置传给子进程，透传退出码。场景还支持 Git 全局代理、网络和 SSH 隧道。`profile apply` 执行前检查配置，失败时按逆序尝试回滚本次变更。Codex 全局配置另需 `--client codex` 或 `--client all`。详见[场景字段和限制](skills/siti-shared/references/profile.md)。
+
+## AI 健康检查和使用量
+
+```bash
+siti ai list
+siti ai current --json
+siti ai doctor
+siti ai health --provider ali          # 只做本地配置检查
+siti ai health --provider ali --network
+siti ai test                           # 当前 Claude 的匿名网络检查
+siti ai recommend
+siti ai switch --best --dry-run
+siti ai history
+siti ai rollback --dry-run
+siti ai usage --today --client claude
+siti ai usage --month --project --top 5
+```
+
+`--network` 使用匿名 HEAD。只有 `--live` 才发起带凭证、可能计费的实际推理。`ai health --live` 要求指定服务商和单个客户端。`ai recommend` 依据本地配置、凭证和 `SITI_AI_PREFER`，不判断服务延迟或价格。
+
+`ai usage` 调用已安装的 `ccusage` 20 或更高版本，离线读取本机用量。费用是估算值。`--provider` 只使用报告中明确提供的信息，缺失时归入 `unknown`。`--project` 目前仅用于 Claude。
+
+## 自动化和 Agent
+
+```bash
+siti commands
+siti schema profile apply
+siti skills list
+siti skills read siti-shared references/network.md
+siti skills install --dir "$HOME/.codex/skills" --dry-run
+```
+
+[命令目录](skills/siti-shared/references/commands.md)列出每条命令可能产生的影响。机器调用时通过 `schema` 核对选项和输出格式。`--json` 将结果写到 stdout，`port watch --json` 每次采样输出一行。退出码 0 表示成功，1 表示检查或执行失败，2 表示命令行解析或参数数量错误。外部程序的日志可能出现在 stderr。`run` 透传子进程的输出和退出码。
+
+## 终端代理和 Git 代理
 
 日常在 Clash Verge 和软路由之间切换时，只需使用 `siti proxy on/off`：终端环境代理会同时供 Git、Homebrew 和 curl 使用。`siti proxy git on/off` 是持久配置，仅影响 Git，通常无需开启；`siti upgrade` 检测到只开启 Git 代理时会明确提示正确的切换命令。
 
-`siti upgrade` 会在运行 Homebrew 或 Git 更新前检查本地代理端口。若 Git 或终端代理指向未监听的 `localhost` / `127.0.0.1`，升级会在修改任何配置前停止，并根据来源提示运行 `siti proxy off` 或 `siti proxy git off`；不会自动删除代理配置。
+`siti upgrade` 会在运行 Homebrew 或 Git 更新前检查本地代理端口。若 Git 或终端代理指向未监听的 `localhost` / `127.0.0.1`，升级会在修改任何配置前停止，并根据来源提示运行 `siti proxy off` 或 `siti proxy git off`。只会调整本工具使用的全局代理值，遇到自定义值或重复项会提示手工核对。
 
 `siti upgrade` 和 `siti brew up` 遇到 DNS、连接超时、TLS syscall、HTTP 429/5xx 等明确的临时网络错误时，会等待 1 秒后自动重试一次 `brew update`。证书校验、权限、tap 信任和其他永久性错误不会重试。
 
@@ -222,9 +285,9 @@ siti ai switch bailian --client codex
 
 部分命令需要修改父 shell 环境变量（`ai switch` / `proxy on/off`），通过 **exit 10 协议**实现：
 
-1. Go 命令把 shell 语句写入 stdout，以 exit 10 退出
-2. `siti init zsh` 生成的 wrapper 检测到 exit 10，对 stdout `eval` 后返回 0
-3. 当前 shell 环境变量被修改
+1. wrapper 创建私有临时文件，通过 `SITI_EVAL_FILE` 传给当前进程。
+2. Go 命令在写入客户端配置前校验文件并准备 shell 语句。子进程不会继承该路径。
+3. wrapper 只在进程返回 10 且文件非空时加载该文件，然后移除它。stdout 保留给命令结果。
 
 详见 [CLAUDE.md](./CLAUDE.md) 的"架构"小节。
 

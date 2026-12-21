@@ -46,17 +46,11 @@ var proxyOnCmd = &cobra.Command{
 	Short: "当前终端开启代理（Git/Homebrew/curl）",
 	Args:  cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
-		httpProxy := fmt.Sprintf("http://%s:%s", proxyHost, proxyPort)
-		socksProxy := fmt.Sprintf("socks5://%s:%s", proxyHost, proxyPort)
+		setTerminalProxy(c)
+		if err := prepareEval(c); err != nil {
+			return err
+		}
 		printErr("✓ 终端代理已开启 (%s:%s)", proxyHost, proxyPort)
-		Eval(c,
-			shell.Export("http_proxy", httpProxy),
-			shell.Export("HTTP_PROXY", httpProxy),
-			shell.Export("https_proxy", httpProxy),
-			shell.Export("HTTPS_PROXY", httpProxy),
-			shell.Export("all_proxy", socksProxy),
-			shell.Export("ALL_PROXY", socksProxy),
-		)
 		return nil
 	},
 }
@@ -66,12 +60,15 @@ var proxyOffCmd = &cobra.Command{
 	Short: "当前终端关闭代理（适用于软路由）",
 	Args:  cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
+		unsetTerminalProxy(c)
+		if err := prepareEval(c); err != nil {
+			return err
+		}
 		printErr("✓ 终端代理已关闭")
 		if active, err := managedGlobalGitProxyActive(); err == nil && active {
 			printErr("! Git 全局代理仍开启，停止 Clash 后 Git 将无法连接")
 			printErr("→ 软路由建议一次性清理: siti proxy git off")
 		}
-		unsetTerminalProxy(c)
 		return nil
 	},
 }
@@ -90,8 +87,14 @@ var proxyGitOnCmd = &cobra.Command{
 	Short: "持久开启 Git 全局代理",
 	Args:  cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
+		if flagOn(c, "dry-run") {
+			return previewGit(c, true)
+		}
 		if err := enableGlobalGitProxy(); err != nil {
 			return fmt.Errorf("开启 Git 全局代理: %w", err)
+		}
+		if wantsJSON(c) {
+			return writeJSON(c, map[string]any{"git": "on", "dry_run": false})
 		}
 		printErr("✓ Git 全局代理已开启 (%s:%s)", proxyHost, proxyPort)
 		printErr("! 仅影响 Git，不影响 Homebrew 或 curl")
@@ -105,9 +108,15 @@ var proxyGitOffCmd = &cobra.Command{
 	Short: "关闭持久的 Git 全局代理",
 	Args:  cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
+		if flagOn(c, "dry-run") {
+			return previewGit(c, false)
+		}
 		count, err := disableGlobalGitProxy()
 		if err != nil {
 			return fmt.Errorf("关闭 Git 全局代理: %w", err)
+		}
+		if wantsJSON(c) {
+			return writeJSON(c, map[string]any{"git": "off", "dry_run": false, "removed": count})
 		}
 		printErr("✓ Git 全局代理已关闭（清理 %d 项）", count)
 		return nil
@@ -119,6 +128,13 @@ var proxyStatusCmd = &cobra.Command{
 	Short: "查看当前代理状态",
 	Args:  cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
+		if wantsJSON(c) {
+			p, e := proxySnapshot()
+			if e != nil {
+				return e
+			}
+			return writeJSON(c, p)
+		}
 		httpVal := firstNonEmpty(
 			lookupEnv("http_proxy"),
 			lookupEnv("HTTP_PROXY"),
@@ -224,6 +240,12 @@ var proxyStatusCmd = &cobra.Command{
 	},
 }
 
+func setTerminalProxy(c *cobra.Command) {
+	httpProxy := "http://" + proxyHost + ":" + proxyPort
+	socksProxy := "socks5://" + proxyHost + ":" + proxyPort
+	Eval(c, shell.Export("http_proxy", httpProxy), shell.Export("HTTP_PROXY", httpProxy), shell.Export("https_proxy", httpProxy), shell.Export("HTTPS_PROXY", httpProxy), shell.Export("all_proxy", socksProxy), shell.Export("ALL_PROXY", socksProxy))
+}
+
 func unsetTerminalProxy(c *cobra.Command) {
 	Eval(c,
 		shell.Unset("http_proxy", "HTTP_PROXY"),
@@ -233,7 +255,7 @@ func unsetTerminalProxy(c *cobra.Command) {
 }
 
 func globalGitProxies() ([]gitProxyEntry, error) {
-	cmd := exec.Command("git", "config", "--global", "--get-regexp", gitProxyConfigPattern)
+	cmd := exec.Command("git", "config", "--global", "--null", "--get-regexp", gitProxyConfigPattern)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -244,11 +266,11 @@ func globalGitProxies() ([]gitProxyEntry, error) {
 	}
 
 	var entries []gitProxyEntry
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for _, line := range strings.Split(string(out), "\x00") {
 		if line == "" {
 			continue
 		}
-		parts := strings.SplitN(line, " ", 2)
+		parts := strings.SplitN(line, "\n", 2)
 		entry := gitProxyEntry{key: parts[0]}
 		if len(parts) == 2 {
 			entry.value = parts[1]
@@ -258,45 +280,92 @@ func globalGitProxies() ([]gitProxyEntry, error) {
 	return entries, nil
 }
 
-func enableGlobalGitProxy() error {
-	value := fmt.Sprintf("http://%s:%s", proxyHost, proxyPort)
-	for _, key := range []string{"http.proxy", "https.proxy"} {
-		cmd := exec.Command("git", "config", "--global", key, value)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return commandOutputError(err, out)
+const gitProxyAddress = "http://" + proxyHost + ":" + proxyPort
+
+func gitProxyPlan(enable bool) ([]string, error) {
+	entries, err := globalGitProxies()
+	if err != nil {
+		return nil, err
+	}
+	existing := map[string]bool{}
+	for _, e := range entries {
+		if !isManagedGitProxyKey(e.key) {
+			continue
+		}
+		k := strings.ToLower(e.key)
+		if e.value != gitProxyAddress || existing[k] {
+			return nil, fmt.Errorf("Git 全局代理含自定义或重复值，请用 siti proxy status 核对，未覆盖")
+		}
+		existing[k] = true
+	}
+	keys := []string{}
+	for _, k := range []string{"http.proxy", "https.proxy"} {
+		if existing[k] != enable {
+			keys = append(keys, k)
 		}
 	}
+	return keys, nil
+}
+
+func previewGit(c *cobra.Command, enable bool) error {
+	keys, err := gitProxyPlan(enable)
+	if err != nil {
+		return err
+	}
+	if wantsJSON(c) {
+		return writeJSON(c, map[string]any{"dry_run": true, "git": onOff(enable), "keys": keys})
+	}
+	fmt.Fprintf(c.OutOrStdout(), "Git → %s，预览涉及 %d 项 %s\n", onOff(enable), len(keys), strings.Join(keys, ", "))
 	return nil
 }
 
-func disableGlobalGitProxy() (int, error) {
-	entries, err := globalGitProxies()
+// Only add our own value or remove that exact value. Never overwrite a user
+// setting or touch URL-scoped keys, even when rolling back a partial change.
+func applyGitProxy(enable bool) (int, error) {
+	keys, err := gitProxyPlan(enable)
 	if err != nil {
 		return 0, err
 	}
-
-	keys := make(map[string]struct{}, len(entries))
-	for _, entry := range entries {
-		if !isManagedGitProxyKey(entry.key) {
-			continue
+	write := func(key string, on bool) error {
+		args := []string{"config", "--global"}
+		if on {
+			args = append(args, "--add")
+		} else {
+			args = append(args, "--fixed-value", "--unset")
 		}
-		if _, ok := keys[entry.key]; ok {
-			continue
+		cmd := exec.Command("git", append(args, key, gitProxyAddress)...)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("Git %s: %w", key, err)
 		}
-		keys[entry.key] = struct{}{}
-		cmd := exec.Command("git", "config", "--global", "--unset-all", entry.key)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return 0, commandOutputError(err, out)
-		}
+		return nil
 	}
-	count := 0
-	for _, entry := range entries {
-		if isManagedGitProxyKey(entry.key) {
-			count++
+	var done []string
+	rollback := func(original error) (int, error) {
+		for i := len(done) - 1; i >= 0; i-- {
+			if err := write(done[i], !enable); err != nil {
+				original = errors.Join(original, fmt.Errorf("回滚失败: %w", err))
+			}
 		}
+		return 0, original
 	}
-	return count, nil
+	for _, k := range keys {
+		if err := write(k, enable); err != nil {
+			return rollback(err)
+		}
+		done = append(done, k)
+	}
+	left, err := gitProxyPlan(enable)
+	if err != nil {
+		return rollback(err)
+	}
+	if len(left) != 0 {
+		return rollback(fmt.Errorf("Git 代理写入后校验失败"))
+	}
+	return len(done), nil
 }
+
+func enableGlobalGitProxy() error         { _, err := applyGitProxy(true); return err }
+func disableGlobalGitProxy() (int, error) { return applyGitProxy(false) }
 
 func isManagedGitProxyKey(key string) bool {
 	key = strings.ToLower(key)
@@ -319,11 +388,10 @@ func proxyValueOrOff(value string) string {
 
 func redactProxyURL(value string) string {
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.User == nil {
-		return value
+	if err != nil || parsed.Hostname() == "" || parsed.Scheme == "" {
+		return "<redacted>"
 	}
-	parsed.User = url.UserPassword("***", "***")
-	return parsed.String()
+	return parsed.Scheme + "://" + parsed.Host
 }
 
 func macOSSystemProxies() (map[string]string, error) {
@@ -496,6 +564,10 @@ func localProxyEndpoint(value string) (string, bool) {
 }
 
 func init() {
+	for _, c := range []*cobra.Command{proxyGitOnCmd, proxyGitOffCmd} {
+		c.Flags().Bool("dry-run", false, "仅预览需要调整的全局键")
+		addJSON(c)
+	}
 	proxyGitCmd.AddCommand(proxyGitOnCmd, proxyGitOffCmd)
 	proxyCmd.AddCommand(proxyOnCmd, proxyOffCmd, proxyStatusCmd, proxyGitCmd)
 	rootCmd.AddCommand(proxyCmd)

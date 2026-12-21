@@ -1,0 +1,304 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func executable(t *testing.T, path, script string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCLI(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "siti")
+	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	t.Run("upgrade", func(t *testing.T) {
+		home := t.TempDir()
+		log := filepath.Join(home, "log")
+		for _, name := range []string{"brew", "npm", "uv", "git", "bl-ops", "coder-cli"} {
+			executable(t, filepath.Join(home, name), `name=`+name+`
+echo "$name $*" >> "$HOME/log"
+case "$name $*" in
+ "brew outdated --formula SeSiTing/tap/siti-cli") echo "siti-cli";exit 1;;
+ "brew outdated --json=v2 --greedy") echo '{"formulae":[{"name":"siti-cli","installed_versions":["1"],"current_version":"2"},{"name":"sample","installed_versions":["1"],"current_version":"2"}],"casks":[]}';;
+ "git config "*) exit 1;;
+ "git -C "*) echo 123;;
+ "brew update") exit 0;;
+ "brew upgrade "*) exit 17;;
+ "npm outdated -g --json") echo '{"@test/tool":{"current":"1","wanted":"2","latest":"3"}}'; exit 1;;
+ "npm update "*) exit 12;;
+ *" update --check") echo '{"current":"0.1.0","latest":"0.1.2","update_available":true}';;
+ *) exit 99;;
+esac`)
+		}
+		run := func(want int, method string, args ...string) string {
+			t.Helper()
+			c := exec.Command(binary, append(args, "--json")...)
+			c.Env = []string{"PATH=" + home, "HOME=" + home, "INSTALL_METHOD=" + method}
+			out, err := c.Output()
+			var e *exec.ExitError
+			code := 0
+			if errors.As(err, &e) {
+				code = e.ExitCode()
+			}
+			if code != want || !json.Valid(out) {
+				t.Fatalf("%v want %d, got %d, %s %v", args, want, code, out, err)
+			}
+			return string(out)
+		}
+		filtered := run(0, "", "upgrade", "--brew", "--npm", "--exclude", "brew:sample,npm:@test/tool", "--dry-run")
+		if strings.Contains(filtered, `"packages":`) || strings.Count(filtered, `"status":"skipped"`) != 2 {
+			t.Fatal(filtered)
+		}
+		cleanup := run(0, "", "upgrade", "--brew", "--dry-run", "--cleanup")
+		if !strings.Contains(cleanup, `"cleanup":true`) {
+			t.Fatal(cleanup)
+		}
+		plan := run(0, "homebrew", "upgrade", "--all", "--dry-run")
+		if strings.Count(plan, `"status":"planned"`) != 5 || !strings.Contains(plan, `"latest":"2"`) {
+			t.Fatal(plan)
+		}
+		run(0, "standalone", "upgrade", "--self", "--dry-run")
+		run(0, "", "brew", "up", "--dry-run")
+		calls, _ := os.ReadFile(log)
+		for _, line := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
+			if !strings.Contains(line, "outdated") && !strings.HasSuffix(line, "update --check") && !strings.HasSuffix(line, "rev-parse HEAD") {
+				t.Fatal("unexpected preview call:", line)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(home, ".siti")); !os.IsNotExist(err) {
+			t.Fatal("preview modified state")
+		}
+		result := run(1, "", "upgrade", "--brew", "--npm", "--tools")
+		if strings.Count(result, `"status":"failed"`) != 4 {
+			t.Fatal(result)
+		}
+		calls, _ = os.ReadFile(log)
+		if strings.Contains(string(calls), "uv ") || strings.Contains(string(calls), "cleanup") || strings.Contains(string(calls), "autoremove") || strings.Contains(string(calls), "upgrade --formula siti-cli") {
+			t.Fatal(string(calls))
+		}
+		retry := run(0, "", "upgrade", "--only-failed", "--exclude", "brew,npm", "--dry-run")
+		if strings.Count(retry, `"status":"planned"`) != 2 {
+			t.Fatal(retry)
+		}
+		run(1, "", "upgrade", "--only-failed", "--exclude", "brew,npm")
+		retry = run(0, "", "upgrade", "--only-failed", "--dry-run")
+		if strings.Count(retry, `"status":"planned"`) != 4 {
+			t.Fatal(retry)
+		}
+		managed := filepath.Join(home, "Cellar", "bl-ops")
+		if err := os.MkdirAll(filepath.Dir(managed), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(home, "bl-ops"), managed); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(managed, filepath.Join(home, "bl-ops")); err != nil {
+			t.Fatal(err)
+		}
+		preview := run(0, "", "upgrade", "--tools", "--dry-run")
+		if !strings.Contains(preview, "managed_externally") {
+			t.Fatal(preview)
+		}
+		run(1, "", "upgrade", "--bl-ops", "--dry-run")
+	})
+	t.Run("upgrade-success", func(t *testing.T) {
+		home := t.TempDir()
+		for _, name := range []string{"brew", "npm", "git"} {
+			executable(t, filepath.Join(home, name), `name=`+name+`
+echo "$name $*" >> "$HOME/log"
+case "$name $*" in
+"git config "*) exit 1;;
+"brew update") exit 0;;
+"brew outdated --formula SeSiTing/tap/siti-cli")
+   if [ -f "$HOME/self" ] && [ ! -f "$HOME/self-up" ]; then echo siti-cli;exit 1;fi;;
+"brew upgrade SeSiTing/tap/siti-cli") : >"$HOME/self-up";;
+"brew outdated --json=v2 --greedy")
+   if [ -f "$HOME/formula" ];then echo '{"formulae":[],"casks":[]}'
+   else echo '{"formulae":[{"name":"held","installed_versions":["1"],"current_version":"2","pinned":true},{"name":"sample","installed_versions":["1"],"current_version":"2"}],"casks":[]}'
+   fi;;
+"brew upgrade --formula sample") test "$HOMEBREW_NO_INSTALL_CLEANUP" = 1 || exit 9; : >"$HOME/formula";;
+"brew autoremove"|"brew cleanup --prune=all") exit 0;;
+"npm outdated -g --json")
+   if [ -f "$HOME/npm-up" ];then echo '{}'
+   else echo '{"@scope/pkg":{"current":"1","wanted":"2","latest":"3"}}';exit 1
+   fi;;
+"npm update -g -- @scope/pkg") : >"$HOME/npm-up";;
+*) exit 99;;
+esac`)
+		}
+		run := func(extra ...string) string {
+			t.Helper()
+			c := exec.Command(binary, append([]string{"upgrade", "--json"}, extra...)...)
+			c.Env = []string{"HOME=" + home, "PATH=" + home}
+			b, err := c.Output()
+			if err != nil || !json.Valid(b) {
+				t.Fatalf("upgrade %v: %v %s", extra, err, b)
+			}
+			return string(b)
+		}
+		result := run()
+		calls, _ := os.ReadFile(filepath.Join(home, "log"))
+		if strings.Count(string(calls), "brew update\n") != 1 || strings.Contains(string(calls), "held") || strings.Contains(string(calls), "cleanup") || strings.Contains(string(calls), "autoremove") || strings.Count(result, `"status":"updated"`) != 2 {
+			t.Fatal(result, string(calls))
+		}
+		if err := os.Remove(filepath.Join(home, "formula")); err != nil {
+			t.Fatal(err)
+		}
+		run("--brew", "--cleanup")
+		calls, _ = os.ReadFile(filepath.Join(home, "log"))
+		if !strings.Contains(string(calls), "brew autoremove\nbrew cleanup --prune=all\n") {
+			t.Fatal(string(calls))
+		}
+		if err := os.WriteFile(filepath.Join(home, "self"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		result = run()
+		if !strings.Contains(result, `"restart_required":true`) || !strings.Contains(result, `"deferred_targets":["brew","npm"]`) {
+			t.Fatal(result)
+		}
+	})
+	t.Run("json-error", func(t *testing.T) {
+		for _, tc := range []struct {
+			args string
+			code int
+		}{{"version extra --json", 2}, {"port kill --yes --json", 1}, {"version --secret=redact-me --json", 2}, {"schema redact-me", 1}, {"ai switch redact-me --json", 1}} {
+			c := exec.Command(binary, strings.Fields(tc.args)...)
+			c.Env = []string{"HOME=" + t.TempDir(), "PATH=" + t.TempDir()}
+			out, err := c.Output()
+			var e *exec.ExitError
+			var message struct {
+				Code string
+				Exit int `json:"exit_code"`
+			}
+			if !errors.As(err, &e) || len(out) > 0 || e.ExitCode() != tc.code || json.Unmarshal(e.Stderr, &message) != nil || message.Code == "" || message.Exit != tc.code || strings.Contains(string(e.Stderr), "redact-me") {
+				t.Fatalf("%s: %v %q %s", tc.args, err, out, e.Stderr)
+			}
+		}
+	})
+	t.Run("logs", func(t *testing.T) {
+		d := t.TempDir()
+		p := filepath.Join(d, "sample.log")
+		if err := os.WriteFile(p, []byte("abc"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, flag := range []string{"--dry-run", "--min-size=1M", "--yes"} {
+			c := exec.Command(binary, "logs", "clean", "--json", flag)
+			c.Dir = d
+			out, err := c.Output()
+			if err != nil || !json.Valid(out) {
+				t.Fatal(err, string(out))
+			}
+			_, err = os.Stat(p)
+			if os.IsNotExist(err) != (flag == "--yes") {
+				t.Fatal(flag, err)
+			}
+		}
+	})
+	t.Run("ai-run", func(t *testing.T) {
+		home := t.TempDir()
+		executable(t, filepath.Join(home, "codex"), `test "$SITI_RUN_API_KEY" = sample_test_key || exit 51
+case "$*" in *sample_test_key*) exit 52;; *siti-run*env_key*model=*ping*) exit 10;; *) exit 53;; esac`)
+		for _, tc := range []struct {
+			code    int
+			command string
+		}{
+			{0, "ai switch ali --dry-run --json"},
+			{1, "ai switch ali --json"},
+			{0, "ai current --json"},
+			{0, "ai list --json"},
+			{0, "ai health --provider ali --json"},
+			{0, "ai history --json"},
+			{1, "ai switch ali --client codex"},
+			{10, "run --ai bailian -- codex ping"},
+			{1, "run --ai bailian -- codex -c model_providers.siti-run.base_url=other ping"},
+			{1, "run --ai bailian -- codex --config=model_provider=other ping"},
+			{10, "run --ai bailian -- codex -c model_reasoning_effort=high ping"},
+		} {
+			c := exec.Command(binary, strings.Fields(tc.command)...)
+			c.Env = []string{"PATH=" + home + ":" + dir + ":/usr/bin:/bin", "HOME=" + home, "ALI_API_KEY=sample_test_key", "BAILIAN_API_KEY=sample_test_key", "SITI_WRAPPER=1"}
+			out, err := c.Output()
+			if c.ProcessState.ExitCode() != tc.code || strings.Contains(string(out), "sample_test_key") || (tc.code == 0 && !json.Valid(out)) {
+				t.Fatal(tc.command, c.ProcessState, err, string(out))
+			}
+		}
+		for _, file := range []string{".codex", ".grok", ".local"} {
+			if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+				t.Fatal("unexpected writes", file)
+			}
+		}
+	})
+	t.Run("wrapper", func(t *testing.T) {
+		for _, shell := range []string{"bash", "zsh", "fish"} {
+			t.Run(shell, func(t *testing.T) {
+				path, err := exec.LookPath(shell)
+				if err != nil {
+					t.Skip(shell + " unavailable")
+				}
+				args := []string{"-c", `set -e; eval "$(siti init ` + shell + `)"; siti proxy on; test -n "$http_proxy"; siti proxy off; test -z "$http_proxy"`}
+				args[1] += `
+export ALI_API_KEY=dummy BAILIAN_API_KEY=dummy2
+siti doctor --ai --json | grep -q '"id":"shell.wrapper","status":"ok","value":"on"'
+siti run -- sh -c 'test -z "$SITI_EVAL_FILE"'
+mkdir -p "$HOME/.siti/profiles"
+echo "proxy: {terminal: off, git: off}
+ai: {claude: ali}" > "$HOME/.siti/profiles/office.yaml"
+siti profile diff office --json >/dev/null
+siti profile apply office --json >/dev/null
+test -z "$SITI_PROFILE"
+siti run --profile office -- sh -c 'test "$ANTHROPIC_AUTH_TOKEN" = dummy && test "$SITI_RUN_PROFILE" = office'
+siti profile apply office --apply --json >/dev/null
+test "$SITI_PROFILE" = office
+test "$ANTHROPIC_AUTH_TOKEN" = dummy
+siti ai clear
+siti ai switch ali --dry-run --json >/dev/null
+test -z "$ANTHROPIC_BASE_URL"
+test ! -e "$HOME/.grok/config.toml"
+siti ai switch ali
+test "$ANTHROPIC_AUTH_TOKEN" = dummy
+test "$SITI_GROK_MODEL_ID" = siti-ali
+siti ai switch bailian
+test "$ANTHROPIC_AUTH_TOKEN" = dummy2
+siti ai rollback --dry-run
+test "$ANTHROPIC_AUTH_TOKEN" = dummy2
+siti ai rollback
+test "$ANTHROPIC_AUTH_TOKEN" = dummy
+test "$SITI_GROK_MODEL_ID" = siti-ali
+test -z "$(siti ai history --json | grep dummy)"
+siti run --proxy on --ai bailian -- sh -c 'test -n "$http_proxy" && test -z "$SITI_EVAL_FILE" && test "$ANTHROPIC_AUTH_TOKEN" = dummy2'
+test -z "$http_proxy"
+test "$ANTHROPIC_AUTH_TOKEN" = dummy
+code=0
+siti run -- sh -c 'echo "export UNSAFE=1";exit 10' || code=$?
+test "$code" = 10
+test -z "$UNSAFE"
+siti ai clear
+test -z "$ANTHROPIC_AUTH_TOKEN"
+test -z "$SITI_GROK_MODEL_ID"
+`
+				if shell == "zsh" {
+					args = append([]string{"-f"}, args...)
+				}
+				if shell == "fish" {
+					args = []string{"--no-config", "-c", "siti init fish | source; and siti proxy on; and test -n \"$http_proxy\"; and siti proxy off; and not set -q http_proxy; and set -gx ALI_API_KEY dummy; and siti doctor --ai --json | grep -q '\"id\":\"shell.wrapper\",\"status\":\"ok\",\"value\":\"on\"'; and siti ai switch ali; and test \"$ANTHROPIC_AUTH_TOKEN\" = dummy; and siti ai rollback; and not set -q ANTHROPIC_AUTH_TOKEN"}
+				}
+				cmd := exec.Command(path, args...)
+				cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "SHELL=" + path}
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s: %v %s", shell, err, out)
+				}
+			})
+		}
+	})
+}

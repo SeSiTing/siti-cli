@@ -2,12 +2,10 @@ package cmd
 
 import (
 	"fmt"
-	"net/http"
 	"os"
-	"time"
+	"strings"
 
 	"github.com/SeSiTing/siti-cli/internal/config"
-	"github.com/SeSiTing/siti-cli/internal/shell"
 	"github.com/spf13/cobra"
 )
 
@@ -22,14 +20,21 @@ var aiListCmd = &cobra.Command{
 		}
 		skip := config.ReadSkipList()
 		current := config.CurrentProvider(providers)
+		if wantsJSON(c) {
+			rows := []map[string]any{}
+			for _, p := range providers {
+				rows = append(rows, map[string]any{"provider": p.DisplayName(), "clients": strings.Split(clientSummary(p), ","), "skipped": p.IsSkipped(skip), "claude_key_set": os.Getenv(p.AuthTokenVar) != "", "current_claude": current == p.DisplayName()})
+			}
+			return writeJSON(c, rows)
+		}
 		fmt.Println("可用的 AI 服务商:")
 		for _, p := range providers {
 			marker := ""
 			if p.DisplayName() == current {
-				marker = " ← 当前 Claude"
+				marker = " → 当前 Claude"
 			}
 			if p.IsSkipped(skip) {
-				fmt.Printf("  ○ %-15s [跳过]\n", p.DisplayName())
+				fmt.Printf("  ↷ %-15s [跳过]\n", p.DisplayName())
 				continue
 			}
 			keyState := "缺少 " + p.AuthTokenVar
@@ -51,7 +56,32 @@ var aiCurrentCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		providers, _ := config.ReadProviders()
+		providers, err := config.ReadProviders()
+		if err != nil {
+			return err
+		}
+		if wantsJSON(c) {
+			data := map[string]any{}
+			if clients.claude {
+				data["claude"] = map[string]any{"scope": "shell", "provider": currentShellProvider(providers, "claude"), "model": os.Getenv("ANTHROPIC_MODEL")}
+			}
+			if clients.grok {
+				name := currentShellProvider(providers, "grok")
+				model := ""
+				if p, ok := providers.Find(name); ok {
+					model = p.GrokModel()
+				}
+				data["grok"] = map[string]any{"scope": "shell", "provider": name, "model": model}
+			}
+			if clients.codex {
+				status, err := config.ReadCodexStatus()
+				if err != nil {
+					return err
+				}
+				data["codex"] = map[string]any{"scope": "global", "provider": firstNonEmpty(status.ProviderName, "unmanaged"), "model": status.Model}
+			}
+			return writeJSON(c, data)
+		}
 		if clients.claude {
 			printShellCurrent("Claude", os.Getenv("ANTHROPIC_BASE_URL"), os.Getenv("ANTHROPIC_MODEL"), providers)
 		}
@@ -82,79 +112,39 @@ var aiDoctorCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("读取配置失败: %w", err)
 		}
-		issues := 0
-		fmt.Println("AI 配置检查:")
+		r := report{Schema: "1", Tool: "siti", Version: c.Root().Version, Status: "ok", Offline: true}
+		r.aiChecks(c.Context())
 		for _, p := range providers {
 			if p.IsSkipped(config.ReadSkipList()) {
 				continue
 			}
+			id := "ai." + p.DisplayName()
 			if os.Getenv(p.AuthTokenVar) == "" {
-				fmt.Printf("  ! %-12s 缺少 %s\n", p.DisplayName(), p.AuthTokenVar)
-				issues++
+				r.add(id+".shell", "warning", "missing_key", p.AuthTokenVar)
 			} else {
-				fmt.Printf("  ✓ %-12s shell key 已设置\n", p.DisplayName())
+				r.add(id+".shell", "ok", "configured", "")
 			}
 			if p.SupportsCodex() {
-				has, credErr := config.HasCredential(p.DisplayName())
+				has, err := config.HasCredential(p.DisplayName())
 				switch {
-				case credErr != nil:
-					fmt.Printf("  ! %-12s 系统凭证读取失败: %v\n", p.DisplayName(), credErr)
-					issues++
+				case err != nil:
+					r.add(id+".codex", "failed", "unavailable", "siti ai credential status")
 				case has:
-					fmt.Printf("  ✓ %-12s Codex 系统凭证已保存\n", p.DisplayName())
+					r.add(id+".codex", "ok", "configured", "")
 				default:
-					fmt.Printf("  ! %-12s Codex 系统凭证未保存\n", p.DisplayName())
-					issues++
+					r.add(id+".codex", "warning", "missing_credential", "siti ai credential import "+p.DisplayName()+" --from-env "+p.CodexAuthTokenVar)
 				}
 			}
 		}
-		if config.GrokConfigReady() {
-			fmt.Println("  ✓ Grok 模型入口已就绪")
-		} else {
-			fmt.Println("  → Grok 模型入口尚未初始化（首次 switch 时会自动创建）")
+		if !config.GrokConfigReady() {
+			r.add("ai.grok.model", "warning", "uninitialized", "siti ai setup grok")
 		}
-		status, err := config.ReadCodexStatus()
-		if err != nil {
-			fmt.Printf("  ! Codex 配置读取失败: %v\n", err)
-			issues++
-		} else if status.Managed {
-			fmt.Printf("  ✓ Codex 全局配置: %s / %s\n", status.ProviderName, status.Model)
-		}
-		if issues == 0 {
-			fmt.Println("✓ 未发现问题")
-		} else {
-			fmt.Printf("! 发现 %d 个需要处理的问题\n", issues)
-		}
-		return nil
+		return r.render(c)
 	},
 }
 
 var aiTestCmd = &cobra.Command{
-	Use:   "test",
-	Short: "测试当前 Claude API 配置是否可用",
-	Args:  cobra.NoArgs,
-	RunE: func(c *cobra.Command, args []string) error {
-		baseURL := os.Getenv("ANTHROPIC_BASE_URL")
-		authToken := os.Getenv("ANTHROPIC_AUTH_TOKEN")
-		fmt.Println("→ 测试 Claude API 配置...")
-		if baseURL == "" {
-			return fmt.Errorf("ANTHROPIC_BASE_URL 未设置\n请运行 'siti ai switch' 选择服务商")
-		}
-		if authToken == "" {
-			return fmt.Errorf("ANTHROPIC_AUTH_TOKEN 未设置\n请运行 'siti ai switch' 选择服务商")
-		}
-		fmt.Println("  ✓ BASE_URL:", baseURL)
-		fmt.Println("  ✓ AUTH_TOKEN: 已设置")
-		client := &http.Client{Timeout: 5 * time.Second}
-		resp, err := client.Head(baseURL)
-		if err != nil {
-			fmt.Println("  ! 连接测试失败:", err)
-			return nil
-		}
-		resp.Body.Close()
-		fmt.Printf("  ✓ 连接正常 (HTTP %d)\n", resp.StatusCode)
-		return nil
-	},
+	Use: "test", Short: "匿名 HEAD 检查当前 Claude 端点，--live 才验证模型", Args: cobra.NoArgs, RunE: testCurrent,
 }
 
 var aiClearCmd = &cobra.Command{
@@ -166,34 +156,7 @@ var aiClearCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if (clients.claude || clients.grok) && os.Getenv("SITI_WRAPPER") == "" && os.Getenv("SITI_EVAL_FILE") == "" {
-			return fmt.Errorf("shell wrapper 未加载，当前 shell 无法清除\n请运行: eval \"$(siti init %s)\"", detectShell())
-		}
-		if clients.codex {
-			path, backup, changed, err := config.ClearCodexConfig()
-			if err != nil {
-				return fmt.Errorf("清除 Codex 全局配置失败: %w", err)
-			}
-			if changed {
-				printErr("✓ 已恢复 Codex 原有全局配置: %s", path)
-				printErr("  备份: %s", backup)
-			} else {
-				printErr("✓ Codex 没有 siti 管理的全局配置")
-			}
-		}
-		keys := make([]string, 0, len(anthropicModelKeys)+len(grokEnvKeys)+3)
-		if clients.claude {
-			keys = append(keys, "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
-			keys = append(keys, anthropicModelKeys...)
-		}
-		if clients.grok {
-			keys = append(keys, grokEnvKeys...)
-		}
-		if len(keys) > 0 {
-			Eval(c, shell.Unset(keys...))
-			printErr("✓ 已清除当前 shell 的 %s 切换变量", selectedShellClients(clients))
-		}
-		return nil
+		return selectClients(c, config.Provider{}, clients)
 	},
 }
 

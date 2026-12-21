@@ -1,11 +1,11 @@
 package cmd
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,87 +13,95 @@ import (
 
 const sitiBrewFormula = "SeSiTing/tap/siti-cli"
 
-// sectionSelf upgrades siti-cli. Returns true if an update was applied.
-func sectionSelf(cmd *cobra.Command) (bool, error) {
-	fmt.Println("── siti-cli ──")
-	fmt.Printf("当前版本: v%s\n", cmd.Root().Version)
-
-	installMethod := os.Getenv("INSTALL_METHOD")
-	if installMethod == "" {
-		if _, err := exec.LookPath("brew"); err == nil {
-			out, _ := exec.Command("brew", "list", "--formula", "siti-cli").Output()
-			if len(out) > 0 {
-				installMethod = "homebrew"
-			}
-		}
-	}
-
-	switch installMethod {
-	case "homebrew", "":
-		if _, err := exec.LookPath("brew"); err != nil {
-			return false, fmt.Errorf("未找到 Homebrew: %w", err)
-		}
-		if err := runBrewUpdate(); err != nil {
-			return false, fmt.Errorf("brew update 失败: %w", err)
-		}
-		outdated, err := brewFormulaOutdated(sitiBrewFormula)
-		if err != nil {
-			return false, fmt.Errorf("检查 siti-cli 更新失败: %w", err)
-		}
-		if !outdated {
-			fmt.Println("✓ 已是最新版本")
-			return false, nil
-		}
-		fmt.Printf("→ brew upgrade %s\n", sitiBrewFormula)
-		if err := runCmd("brew", "upgrade", sitiBrewFormula); err != nil {
-			return false, fmt.Errorf("升级 siti-cli 失败: %w", err)
-		}
-		fmt.Println("✓ done")
-		return true, nil
+func selfUpgrade(c *cobra.Command, stage *upgradeStage, preview bool) error {
+	switch method := os.Getenv("INSTALL_METHOD"); method {
 	case "standalone":
-		dir := os.ExpandEnv("$HOME/.siti-cli")
-		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			return false, fmt.Errorf("未找到安装目录: %s", dir)
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dir := filepath.Join(home, ".siti-cli")
+		head := func() (string, error) {
+			data, e := exec.CommandContext(c.Context(), "git", "-C", dir, "rev-parse", "HEAD").Output()
+			return strings.TrimSpace(string(data)), e
+		}
+		before, err := head()
+		if err != nil {
+			return fmt.Errorf("读取独立安装版本: %w", err)
+		}
+		stage.Status = "planned"
+		stage.Packages = []upgradeItem{{Name: "git pull --ff-only", Current: before, Latest: "origin/main"}}
+		if preview {
+			return nil
 		}
 		if err := preflightUpgradeProxy(); err != nil {
-			return false, err
+			return err
 		}
-		fmt.Println("→ git pull")
-		c := exec.Command("git", "pull", "--rebase", "--autostash", "origin", "main")
-		c.Dir = dir
-		c.Stdout = os.Stdout
-		c.Stderr = os.Stderr
-		if err := c.Run(); err != nil {
-			return false, fmt.Errorf("git pull 失败: %w", err)
+		if err := runUpdate(c.Context(), dir, "git", "pull", "--ff-only", "origin", "main"); err != nil {
+			return err
 		}
-		fmt.Println("✓ done")
-		return true, nil
+		after, err := head()
+		if err != nil {
+			return err
+		}
+		stage.Packages[0].Latest = after
+		stage.Status = "current"
+		if before != after {
+			stage.Status = "updated"
+		}
+		return nil
+	case "homebrew", "":
+		outdated, err := brewFormulaOutdated(sitiBrewFormula)
+		if err != nil {
+			return err
+		}
+		if !outdated {
+			return nil
+		}
+		stage.Status = "planned"
+		stage.Packages = []upgradeItem{{Name: sitiBrewFormula, Current: c.Root().Version, Latest: "Homebrew"}}
+		if preview {
+			return nil
+		}
+		if err := runUpdate(c.Context(), "", "brew", "upgrade", sitiBrewFormula); err != nil {
+			return err
+		}
+		outdated, err = brewFormulaOutdated(sitiBrewFormula)
+		if err != nil {
+			return err
+		}
+		if outdated {
+			return fmt.Errorf("siti-cli 仍需升级")
+		}
+		stage.Status = "updated"
+		return nil
 	default:
-		fmt.Printf("! 未知安装方式: %s\n", installMethod)
-		fmt.Printf("  Homebrew: brew upgrade %s\n", sitiBrewFormula)
-		fmt.Println("  独立安装: cd ~/.siti-cli && git pull")
-		return false, nil
+		return fmt.Errorf("未知安装方式 %q", method)
 	}
 }
 
-// brewFormulaOutdated distinguishes Homebrew's three relevant outcomes:
-// no output means current, package output means outdated (exit 1 is normal),
-// and exit 1 without package output is an actual error such as an untrusted tap.
 func brewFormulaOutdated(formula string) (bool, error) {
 	c := exec.Command("brew", "outdated", "--formula", formula)
+	c.Env = append(os.Environ(), "HOMEBREW_NO_AUTO_UPDATE=1")
 	out, err := c.Output()
-	if len(bytes.TrimSpace(out)) > 0 {
-		return true, nil
-	}
-	if err == nil {
-		return false, nil
-	}
-
 	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if err != nil && (!errors.As(err, &exitErr) || exitErr.ExitCode() != 1) {
+		return false, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && strings.EqualFold(filepath.Base(fields[0]), filepath.Base(formula)) {
+			return true, nil
+		}
+	}
+	if exitErr != nil {
 		if detail := strings.TrimSpace(string(exitErr.Stderr)); detail != "" {
 			return false, errors.New(detail)
 		}
+		return false, err
 	}
-	return false, err
+	if strings.TrimSpace(string(out)) != "" {
+		return false, fmt.Errorf("无法识别 Homebrew 检查结果")
+	}
+	return false, nil
 }

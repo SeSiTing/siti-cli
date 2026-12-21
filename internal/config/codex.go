@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
@@ -42,70 +41,23 @@ type CodexStatus struct {
 	Path         string
 }
 
-// ApplyCodexConfig updates only siti's managed Codex blocks and preserves other settings.
-func ApplyCodexConfig(cfg CodexProviderConfig) (path, backup string, changed bool, err error) {
-	if cfg.ProviderName == "" || cfg.DisplayName == "" || cfg.BaseURL == "" || cfg.Model == "" || cfg.AuthCommand == "" {
-		return "", "", false, fmt.Errorf("Codex provider 配置不完整")
-	}
-	dir, err := codexConfigDir()
+// ApplyCodexConfig updates only siti's managed Codex blocks.
+func ApplyCodexConfig(cfg CodexProviderConfig) (string, string, bool, error) {
+	change, err := PrepareCodex(&cfg)
 	if err != nil {
 		return "", "", false, err
 	}
-	path = filepath.Join(dir, "config.toml")
-	data, readErr := os.ReadFile(path)
-	if readErr != nil && !os.IsNotExist(readErr) {
-		return path, "", false, readErr
-	}
-
-	updated, err := mergeCodexConfig(string(data), cfg)
-	if err != nil {
-		return path, "", false, err
-	}
-	if updated == string(data) {
-		return path, "", false, nil
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return path, "", false, err
-	}
-	backup, err = backupCodexConfig(data, readErr == nil)
-	if err != nil {
-		return path, "", false, err
-	}
-	if err := writeCodexConfig(path, []byte(updated)); err != nil {
-		return path, backup, false, err
-	}
-	return path, backup, true, nil
+	backup, err := change.Apply()
+	return change.Path, backup, err == nil && change.Changed(), err
 }
 
-// ClearCodexConfig restores top-level values disabled by siti and removes managed blocks.
-func ClearCodexConfig() (path, backup string, changed bool, err error) {
-	dir, err := codexConfigDir()
+func ClearCodexConfig() (string, string, bool, error) {
+	change, err := PrepareCodex(nil)
 	if err != nil {
 		return "", "", false, err
 	}
-	path = filepath.Join(dir, "config.toml")
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return path, "", false, nil
-	}
-	if err != nil {
-		return path, "", false, err
-	}
-	updated, err := clearCodexConfig(string(data))
-	if err != nil {
-		return path, "", false, err
-	}
-	if updated == string(data) {
-		return path, "", false, nil
-	}
-	backup, err = backupCodexConfig(data, true)
-	if err != nil {
-		return path, "", false, err
-	}
-	if err := writeCodexConfig(path, []byte(updated)); err != nil {
-		return path, backup, false, err
-	}
-	return path, backup, true, nil
+	backup, err := change.Apply()
+	return change.Path, backup, err == nil && change.Changed(), err
 }
 
 // ReadCodexStatus reads siti's managed selection without exposing credentials.
@@ -120,6 +72,13 @@ func ReadCodexStatus() (CodexStatus, error) {
 		return CodexStatus{Path: path}, nil
 	}
 	if err != nil {
+		return CodexStatus{Path: path}, err
+	}
+	return codexStatus(path, data)
+}
+
+func codexStatus(path string, data []byte) (CodexStatus, error) {
+	if err := validateCodexBlocks(string(data)); err != nil {
 		return CodexStatus{Path: path}, err
 	}
 	block, found, err := managedBlock(string(data), codexActiveStart, codexActiveEnd)
@@ -139,7 +98,23 @@ func ReadCodexStatus() (CodexStatus, error) {
 	return status, nil
 }
 
+func validateCodexBlocks(content string) error {
+	markers := []string{codexActiveStart, codexActiveEnd, codexProviderStart, codexProviderEnd}
+	count, last := strings.Count(content, markers[0]), -1
+	for _, m := range markers {
+		pos := strings.Index(content, m)
+		if count > 1 || strings.Count(content, m) != count || count == 1 && pos <= last {
+			return fmt.Errorf("Codex 的 siti 管理区块不完整、重复或顺序异常，请先手动检查")
+		}
+		last = pos
+	}
+	return nil
+}
+
 func mergeCodexConfig(content string, cfg CodexProviderConfig) (string, error) {
+	if err := validateCodexBlocks(content); err != nil {
+		return "", err
+	}
 	base, _, err := removeManagedBlock(content, codexActiveStart, codexActiveEnd)
 	if err != nil {
 		return "", err
@@ -188,6 +163,12 @@ func mergeCodexConfig(content string, cfg CodexProviderConfig) (string, error) {
 }
 
 func clearCodexConfig(content string) (string, error) {
+	if err := validateCodexBlocks(content); err != nil {
+		return "", err
+	}
+	if !strings.Contains(content, codexActiveStart) {
+		return content, nil
+	}
 	updated, _, err := removeManagedBlock(content, codexActiveStart, codexActiveEnd)
 	if err != nil {
 		return "", err
@@ -266,31 +247,7 @@ func codexConfigDir() (string, error) {
 	return filepath.Join(home, ".codex"), nil
 }
 
-func backupCodexConfig(data []byte, existed bool) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	stateDir := os.Getenv("XDG_STATE_HOME")
-	if stateDir == "" {
-		stateDir = filepath.Join(home, ".local", "state")
-	}
-	dir := filepath.Join(stateDir, "siti", "backups", "codex")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	suffix := ".toml"
-	if !existed {
-		suffix = ".missing"
-	}
-	path := filepath.Join(dir, "config-"+time.Now().Format("20060102T150405.000000000")+suffix)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-func writeCodexConfig(path string, data []byte) error {
+func writeClientConfig(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

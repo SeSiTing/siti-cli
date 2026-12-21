@@ -1,0 +1,22 @@
+package cmd
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestCatalog(t *testing.T) {
+	seen := map[string]bool{}
+	for _, d := range commandCatalog() {
+		if d.Schema != "1" || len(d.Effects) == 0 || slices.Contains(d.Effects, "unknown") || seen[d.Name] {
+			t.Fatal(d)
+		}
+		seen[d.Name] = true
+		if d.Name == "port kill" && (!slices.Contains(d.Effects, "destructive") || !d.DryRun) {
+			t.Fatal(d)
+		}
+	}
+	if seen["ai credential-helper"] || !seen["port kill"] || !seen["ai switch"] {
+		t.Fatal(seen)
+	}
+}

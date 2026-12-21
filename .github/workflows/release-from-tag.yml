@@ -1,38 +1,19 @@
-# Manual re-release: run goreleaser for an existing tag when the release was missed.
-# Useful when: CI failed mid-way, Formula update was skipped, or binaries need a rebuild.
-#
-# Usage: Actions → Release from Tag → Run workflow → enter tag (e.g. v2.0.0)
 name: Release from Tag
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release (e.g. v2.0.0)"
+        description: Existing release tag, e.g. v2.0.45
         required: true
+        type: string
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag }}
-          fetch-depth: 0
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Run goreleaser
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          version: latest
-          args: release --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    uses: ./.github/workflows/publish-on-version-bump.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit

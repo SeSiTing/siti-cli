@@ -1,126 +1,52 @@
 package cmd
 
 import (
-	"bytes"
+	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/spf13/cobra"
 )
 
-func sectionBrewDryRun() {
-	fmt.Println("── brew ── (dry-run)")
-	if _, err := exec.LookPath("brew"); err != nil {
-		fmt.Println("✗ brew 未安装")
-		return
-	}
-	sr, err := scanOutdatedSilent()
-	if err != nil {
-		fmt.Printf("! 扫描失败: %v\n", err)
-		return
-	}
-	// Filter out siti-cli (self handles it separately).
-	var formula []pkgInfo
-	for _, p := range sr.formula {
-		if !strings.HasSuffix(p.name, "siti-cli") {
-			formula = append(formula, p)
-		}
-	}
-	if len(formula) == 0 && len(sr.cask) == 0 {
-		fmt.Println("✓ 所有 package 已是最新")
-		return
-	}
-	if len(formula) > 0 {
-		fmt.Printf("  %d formula 可更新:\n", len(formula))
-		for _, p := range formula {
-			fmt.Printf("    %s  %s → %s\n", p.name, p.oldVer, p.newVer)
-		}
-	}
-	if len(sr.cask) > 0 {
-		fmt.Printf("  %d cask 可更新:\n", len(sr.cask))
-		for _, p := range sr.cask {
-			fmt.Printf("    %s  %s → %s\n", p.name, p.oldVer, p.newVer)
-		}
-	}
+type brewPackage struct {
+	Name      string   `json:"name"`
+	Installed []string `json:"installed_versions"`
+	Current   string   `json:"current_version"`
+	Pinned    bool     `json:"pinned"`
 }
 
-func sectionBrew() error {
-	fmt.Println("── brew ──")
-	if _, err := exec.LookPath("brew"); err != nil {
-		fmt.Println("✗ brew 未安装")
-		return nil
-	}
-
-	before, err := scanOutdatedSilent()
+func scanBrew(c *cobra.Command) ([]upgradeItem, error) {
+	cmd := exec.CommandContext(c.Context(), "brew", "outdated", "--json=v2", "--greedy")
+	cmd.Env = append(os.Environ(), "HOMEBREW_NO_AUTO_UPDATE=1")
+	out, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("扫描失败: %w", err)
+		return nil, fmt.Errorf("brew outdated: %w", err)
 	}
-
-	// Filter out siti-cli from formula (self handles it separately).
-	var formula []pkgInfo
-	for _, p := range before.formula {
-		if !strings.HasSuffix(p.name, "siti-cli") {
-			formula = append(formula, p)
+	var result struct {
+		Formulae []brewPackage `json:"formulae"`
+		Casks    []brewPackage `json:"casks"`
+	}
+	if json.Unmarshal(out, &result) != nil || result.Formulae == nil || result.Casks == nil {
+		return nil, fmt.Errorf("无效的 brew outdated 结果")
+	}
+	var items []upgradeItem
+	for _, kind := range []string{"formula", "cask"} {
+		pkgs := result.Formulae
+		if kind == "cask" {
+			pkgs = result.Casks
+		}
+		for _, p := range pkgs {
+			if p.Pinned || c.Name() == "upgrade" && filepath.Base(p.Name) == "siti-cli" {
+				continue
+			}
+			if p.Name == "" || strings.HasPrefix(p.Name, "-") || len(p.Installed) == 0 || p.Current == "" {
+				return nil, fmt.Errorf("无法识别 Homebrew 包信息")
+			}
+			items = append(items, upgradeItem{Name: p.Name, Current: strings.Join(p.Installed, ","), Latest: p.Current, Kind: kind})
 		}
 	}
-
-	// Build filtered before for summary/diff (excludes siti-cli).
-	filteredBefore := scanResult{formula: formula, cask: before.cask}
-	if filteredBefore.isEmpty() {
-		fmt.Println("✓ 所有 package 已是最新")
-		return nil
-	}
-
-	parts := make([]string, 0, 2)
-	if len(formula) > 0 {
-		parts = append(parts, fmt.Sprintf("%d formula", len(formula)))
-	}
-	if len(before.cask) > 0 {
-		parts = append(parts, fmt.Sprintf("%d cask", len(before.cask)))
-	}
-	fmt.Printf("! %s 可更新\n", strings.Join(parts, " + "))
-	if len(formula) > 0 {
-		fmt.Printf("  %d formula:\n", len(formula))
-		for _, p := range formula {
-			fmt.Printf("    %s  %s → %s\n", p.name, p.oldVer, p.newVer)
-		}
-	}
-	if len(before.cask) > 0 {
-		fmt.Printf("  %d cask:\n", len(before.cask))
-		for _, p := range before.cask {
-			fmt.Printf("    %s  %s → %s\n", p.name, p.oldVer, p.newVer)
-		}
-	}
-
-	if len(formula) > 0 {
-		fmt.Println("\n→ brew upgrade")
-		var names []string
-		for _, p := range formula {
-			names = append(names, p.name)
-		}
-		args := append([]string{"upgrade"}, names...)
-		runCmd("brew", args...)
-	}
-
-	if len(before.cask) > 0 {
-		fmt.Println("→ brew upgrade --cask --greedy")
-		runCmd("brew", "upgrade", "--cask", "--greedy")
-	}
-
-	fmt.Println("→ brew autoremove + cleanup")
-	runCmd("brew", "autoremove")
-	var buf bytes.Buffer
-	runCmdTee(&buf, "brew", "cleanup", "--prune=all")
-	mb := parseCleanupMB(buf.String())
-	if mb != "" {
-		fmt.Printf("  清理: %s\n", mb)
-	}
-
-	after, _ := scanOutdatedSilent()
-	upgraded := diffScan(filteredBefore, after)
-	if !upgraded.isEmpty() {
-		fmt.Printf("✓ 已更新 %s\n", upgraded.summary())
-	} else {
-		fmt.Println("✓ 已更新")
-	}
-	return nil
+	return items, nil
 }

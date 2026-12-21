@@ -7,13 +7,14 @@
 set -gx SITI_WRAPPER 1
 function siti
   set -l eval_file (mktemp)
-  set -x SITI_EVAL_FILE $eval_file
+  or return 1
+  set -lx SITI_EVAL_FILE $eval_file
+  set -lx SITI_SHELL fish
   command siti $argv
   set -l code $status
-  if test $code -eq 10
-    test -s $eval_file; and eval (cat $eval_file)
-    rm -f $eval_file
-    return 0
+  if test $code -eq 10; and test -s $eval_file
+    source $eval_file
+    set code $status
   end
   rm -f $eval_file
   return $code

@@ -29,7 +29,7 @@ type execCommandRunner struct{}
 func (execCommandRunner) Run(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
@@ -111,6 +111,14 @@ func NewManager() (*Manager, error) {
 }
 
 func (m *Manager) Apply(name string) (ApplyResult, error) {
+	return m.apply(name, false)
+}
+
+func (m *Manager) Plan(name string) (ApplyResult, error) {
+	return m.apply(name, true)
+}
+
+func (m *Manager) apply(name string, preview bool) (ApplyResult, error) {
 	profile, err := ReadProfile(m.ConfigDir, name)
 	if err != nil {
 		return ApplyResult{}, err
@@ -154,6 +162,10 @@ func (m *Manager) Apply(name string) (ApplyResult, error) {
 		Service:   service,
 		IPv4:      profile.IPv4,
 		DNS:       append([]string(nil), profile.DNS...),
+	}
+	if preview {
+		target := LiveStatus{Mode: "Manual Configuration", Address: profile.IPv4.Address, SubnetMask: profile.IPv4.SubnetMask, Gateway: profile.IPv4.Gateway, DNS: profile.DNS}
+		return ApplyResult{State: state, Before: before, Live: target, AlreadyApplied: hasActive && active.Profile == name && matchesProfile(before, profile)}, nil
 	}
 	if hasActive && active.Profile == name {
 		live, err := m.readLive(service)
@@ -355,7 +367,10 @@ func addressSharesSubnet(address, gateway, subnetMask string) bool {
 	return addressIP.Mask(mask).Equal(gatewayIP.Mask(mask))
 }
 
-func (m *Manager) Reset() (ResetResult, error) {
+func (m *Manager) Reset() (ResetResult, error)     { return m.reset(false) }
+func (m *Manager) PlanReset() (ResetResult, error) { return m.reset(true) }
+
+func (m *Manager) reset(preview bool) (ResetResult, error) {
 	if err := m.checkSupported(); err != nil {
 		return ResetResult{}, err
 	}
@@ -363,7 +378,13 @@ func (m *Manager) Reset() (ResetResult, error) {
 	if err != nil {
 		return ResetResult{}, err
 	}
-	before, _ := m.readLive(service)
+	before, readErr := m.readLive(service)
+	if preview {
+		if readErr != nil {
+			return ResetResult{}, readErr
+		}
+		return ResetResult{Service: service, Device: device, Before: before, Live: LiveStatus{Mode: "DHCP Configuration"}}, nil
+	}
 	if err := m.runner.Run("sudo", "-v"); err != nil {
 		return ResetResult{}, fmt.Errorf("获取管理员权限: %w", err)
 	}
@@ -632,4 +653,9 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// InSync compares the actual link with the persisted settings.
+func (s StatusResult) InSync() bool {
+	return s.Active && matchesProfile(s.Live, Profile{IPv4: s.State.IPv4, DNS: s.State.DNS})
 }

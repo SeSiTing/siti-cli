@@ -518,3 +518,22 @@ func countValue(values []string, target string) int {
 	}
 	return count
 }
+
+func TestOfflineNetworkPlan(t *testing.T) {
+	m, r := newTestManager(t)
+	p, err := m.Plan("blacklake-proxy")
+	if err != nil || p.Live.Address != p.Before.Address || p.Live.Gateway != "172.16.40.2" || p.Live.Mode != "Manual Configuration" {
+		t.Fatal(p, err)
+	}
+	if _, err = m.PlanReset(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "sudo") || strings.Contains(c, "curl") || strings.Contains(c, "dig ") {
+			t.Fatal("unexpected call", c)
+		}
+	}
+	if _, exists, e := ReadActive(m.ConfigDir); exists || e != nil {
+		t.Fatal(exists, e)
+	}
+}

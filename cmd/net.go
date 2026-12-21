@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/SeSiTing/siti-cli/internal/network"
 	"github.com/spf13/cobra"
@@ -28,9 +31,15 @@ var netApplyCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if flagOn(cmd, "dry-run") {
+			return showNetPlan(cmd, args)
+		}
 		result, err := manager.Apply(args[0])
 		if err != nil {
 			return err
+		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, result)
 		}
 		if result.AlreadyApplied {
 			fmt.Fprintf(cmd.OutOrStdout(), "✓ network profile %s 已生效\n", result.State.Profile)
@@ -59,9 +68,15 @@ var netResetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if flagOn(cmd, "dry-run") {
+			return showNetPlan(cmd, args)
+		}
 		result, err := manager.Reset()
 		if err != nil {
 			return err
+		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, result)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "✓ 已强制恢复自动网络配置")
 		fmt.Fprintf(cmd.OutOrStdout(), "  service: %s (%s)\n", result.Service, result.Device)
@@ -118,6 +133,9 @@ var netStatusCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, result)
+		}
 		fmt.Fprintln(cmd.OutOrStdout(), "当前网络配置:")
 		if !result.Active {
 			fmt.Fprintln(cmd.OutOrStdout(), "  managed: none")
@@ -153,6 +171,9 @@ var netListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, map[string]any{"profiles": profiles, "active": active.Profile})
+		}
 		if len(profiles) == 0 {
 			fmt.Fprintf(cmd.OutOrStdout(), "未找到 network profile: %s\n", dir)
 			return nil
@@ -172,20 +193,59 @@ var netCheckCmd = &cobra.Command{
 	Use:   "check",
 	Short: "检查网络连接状态（ping baidu/google/github）",
 	Args:  cobra.NoArgs,
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
+		var failures []error
 		targets := []string{"baidu.com", "google.com", "github.com"}
 		for _, target := range targets {
 			fmt.Printf("→ ping %s\n", target)
-			c := exec.Command("ping", "-c", "2", target)
+			ctx, cancel := context.WithTimeout(cmd.Context(), 6*time.Second)
+			c := exec.CommandContext(ctx, "ping", "-c", "2", target)
 			c.Stdout = cmd.OutOrStdout()
 			c.Stderr = cmd.ErrOrStderr()
-			_ = c.Run()
+			if e := c.Run(); e != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", target, e))
+			}
+			cancel()
 			fmt.Println()
 		}
+		return errors.Join(failures...)
 	},
 }
 
+func showNetPlan(c *cobra.Command, args []string) error {
+	m, err := network.NewManager()
+	if err != nil {
+		return err
+	}
+	var before, target network.LiveStatus
+	if len(args) == 0 {
+		p, e := m.PlanReset()
+		if e != nil {
+			return e
+		}
+		before, target = p.Before, p.Live
+	} else {
+		p, e := m.Plan(args[0])
+		if e != nil {
+			return e
+		}
+		before, target = p.Before, p.Live
+	}
+	if wantsJSON(c) {
+		return writeJSON(c, map[string]any{"dry_run": true, "before": before, "target": target})
+	}
+	fmt.Fprintln(c.OutOrStdout(), "→ 预览，未修改 Wi-Fi 设置")
+	printNetworkTransition(c.OutOrStdout(), before, target)
+	return nil
+}
+
 func init() {
+	diff := &cobra.Command{Use: "diff <profile>", Short: "预览 Wi-Fi 变更", Args: cobra.ExactArgs(1), RunE: showNetPlan}
+	netCmd.AddCommand(diff)
+	for _, c := range []*cobra.Command{netApplyCmd, netResetCmd} {
+		c.Flags().BoolP("dry-run", "n", false, "只读预览")
+	}
+	addJSON(diff, netApplyCmd, netResetCmd, netStatusCmd, netListCmd)
 	netCmd.AddCommand(netApplyCmd, netResetCmd, netStatusCmd, netListCmd, netCheckCmd)
 	rootCmd.AddCommand(netCmd)
 }

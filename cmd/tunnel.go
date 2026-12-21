@@ -21,6 +21,26 @@ var tunnelCmd = &cobra.Command{
 	},
 }
 
+func previewTunnel(c *cobra.Command, m *tunnel.Manager, name string, up bool) error {
+	running, err := m.MasterRunning(name)
+	if err != nil {
+		return err
+	}
+	p, err := tunnel.ReadProfile(m.ConfigDir, name)
+	if err != nil {
+		return err
+	}
+	var ports []int
+	for _, f := range p.Forwards {
+		ports = append(ports, f.LocalPort)
+	}
+	if wantsJSON(c) {
+		return writeJSON(c, map[string]any{"dry_run": true, "name": name, "target": p.Target, "local_ports": ports, "running": running, "desired": up, "change": up != running})
+	}
+	fmt.Fprintf(c.OutOrStdout(), "预览 %s (%s) %s → %s，本地端口 %v\n", name, p.Target, onOff(running), onOff(up), ports)
+	return nil
+}
+
 var tunnelUpCmd = &cobra.Command{
 	Use:   "up <profile>",
 	Short: "后台启动 SSH tunnel",
@@ -30,9 +50,15 @@ var tunnelUpCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if flagOn(cmd, "dry-run") {
+			return previewTunnel(cmd, manager, args[0], true)
+		}
 		result, err := manager.Up(args[0])
 		if err != nil {
 			return err
+		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, result)
 		}
 		if result.AlreadyRunning {
 			fmt.Fprintf(cmd.OutOrStdout(), "✓ tunnel %s 已在运行\n", args[0])
@@ -54,9 +80,15 @@ var tunnelDownCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if flagOn(cmd, "dry-run") {
+			return previewTunnel(cmd, manager, args[0], false)
+		}
 		result, err := manager.Down(args[0])
 		if err != nil {
 			return err
+		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, result)
 		}
 		if result.Stopped {
 			fmt.Fprintf(cmd.OutOrStdout(), "✓ 已关闭 tunnel %s\n", args[0])
@@ -79,6 +111,9 @@ var tunnelStatusCmd = &cobra.Command{
 		result, err := manager.Status(args[0])
 		if err != nil {
 			return err
+		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, result)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), args[0])
 		fmt.Fprintf(cmd.OutOrStdout(), "  SSH 目标: %s\n", result.Profile.Target)
@@ -105,6 +140,9 @@ var tunnelListCmd = &cobra.Command{
 		profiles, err := manager.List()
 		if err != nil {
 			return err
+		}
+		if wantsJSON(cmd) {
+			return writeJSON(cmd, profiles)
 		}
 		if len(profiles) == 0 {
 			dir, dirErr := tunnel.DefaultConfigDir()
@@ -158,6 +196,50 @@ func terminalHyperlinksEnabled(writer io.Writer) bool {
 }
 
 func init() {
-	tunnelCmd.AddCommand(tunnelUpCmd, tunnelDownCmd, tunnelStatusCmd, tunnelListCmd)
+	check := &cobra.Command{Use: "check <profile>", Short: "检测 SSH master、本地监听和已配置的 HTTP 服务", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+		m, err := tunnel.NewManager()
+		if err != nil {
+			return err
+		}
+		result, err := m.Status(args[0])
+		if err != nil {
+			return err
+		}
+		r := report{Schema: "1", Tool: "siti", Version: c.Root().Version, Status: "ok"}
+		if result.Running {
+			r.add("master", "ok", "running", "")
+		} else {
+			r.add("master", "failed", "stopped", "siti tunnel up "+args[0])
+		}
+		for _, f := range result.Forwards {
+			if !result.Running || !f.Reachable {
+				r.add(f.Name, "failed", "not_forwarding", "")
+				continue
+			}
+			if f.URL == "" {
+				r.add(f.Name, "warning", "local_listener_only", "请设置回环 HTTP URL 检查远端服务")
+				continue
+			}
+			code, err := tunnel.CheckHTTP(c.Context(), f.Forward)
+			if err != nil {
+				r.add(f.Name, "failed", "unreachable", "")
+				continue
+			}
+			level := "ok"
+			if code >= 500 || code == 429 {
+				level = "failed"
+			} else if code >= 300 {
+				level = "warning"
+			}
+			r.add(f.Name, level, fmt.Sprintf("HTTP %d", code), "")
+		}
+		return r.render(c)
+	}}
+	check.Flags().Bool("strict", false, "需要 HTTP 2xx 才通过")
+	for _, cmd := range []*cobra.Command{tunnelUpCmd, tunnelDownCmd} {
+		cmd.Flags().Bool("dry-run", false, "仅查看目标、本地端口和当前 master 状态")
+	}
+	addJSON(check, tunnelUpCmd, tunnelDownCmd, tunnelStatusCmd, tunnelListCmd)
+	tunnelCmd.AddCommand(check, tunnelUpCmd, tunnelDownCmd, tunnelStatusCmd, tunnelListCmd)
 	rootCmd.AddCommand(tunnelCmd)
 }

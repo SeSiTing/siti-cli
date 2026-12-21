@@ -65,16 +65,24 @@ var aiCredentialStatusCmd = &cobra.Command{
 			}
 			providers = config.ProviderList{p}
 		}
+		states := map[string]bool{}
 		for _, p := range providers {
 			has, err := config.HasCredential(p.DisplayName())
 			if err != nil {
 				return fmt.Errorf("读取 %s 系统凭证失败: %w", p.DisplayName(), err)
+			}
+			if wantsJSON(c) {
+				states[p.DisplayName()] = has
+				continue
 			}
 			state := "未保存"
 			if has {
 				state = "已保存"
 			}
 			fmt.Printf("%-15s %s\n", p.DisplayName(), state)
+		}
+		if wantsJSON(c) {
+			return writeJSON(c, states)
 		}
 		return nil
 	},
@@ -109,6 +117,7 @@ var aiCredentialHelperCmd = &cobra.Command{
 }
 
 func init() {
+	addJSON(aiCredentialStatusCmd)
 	aiCredentialImportCmd.Flags().StringVar(&aiCredentialImportEnv, "from-env", "", "读取 API Key 的环境变量名")
 	aiCredentialCmd.AddCommand(aiCredentialImportCmd, aiCredentialStatusCmd, aiCredentialRemoveCmd)
 }
