@@ -2,6 +2,10 @@
 
 `siti tools which <name>` 区分实际执行路径与同名程序。多条路径不代表可以删除其中任一份。
 
+先运行 `siti tools clean-links --dry-run --json` 查看 PATH 目录第一层的非隐藏失效软链接。只有 `planned` 项可以移动。核准后执行 `siti tools clean-links <链接绝对路径> --apply`，省略路径会处理全部符合条件的链接。目录或链接不属于当前用户、目录权限不合适、链接循环和无法核实目标的项都跳过。不要自动提权。
+
+执行前会再次验证。原链接移入 `~/.siti/link-backups/<批次>/`，不会删除目标。恢复时先查批次的 `manifest.json`，确认 `backup` 存在且 `path` 未被占用，再将原链接移回。处理失败时检查退出码和各项状态。
+
 升级前用 `siti upgrade --dry-run --json` 查看选定范围，可能访问版本服务。更新由原安装渠道负责，检查失败时不要强制改用其他安装渠道。自升级后重启命令，失败阶段可通过 `--only-failed --dry-run` 复查。
 
 用 `--exclude self,brew:node,npm:@scope/pkg` 跳过目标或包。`--tools` 只走原生升级，包管理器安装显示 `managed_externally`。额外清理必须显式传入 `--cleanup`。

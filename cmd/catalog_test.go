@@ -15,8 +15,11 @@ func TestCatalog(t *testing.T) {
 		if d.Name == "port kill" && (!slices.Contains(d.Effects, "destructive") || !d.DryRun) {
 			t.Fatal(d)
 		}
+		if d.Name == "tools clean-links" && (!slices.Contains(d.Effects, "destructive") || !d.DryRun || !d.RequiresApply || d.Interactive) {
+			t.Fatal(d)
+		}
 	}
-	if seen["ai credential-helper"] || !seen["port kill"] || !seen["ai switch"] {
+	if seen["ai credential-helper"] || !seen["port kill"] || !seen["ai switch"] || !seen["tools clean-links"] {
 		t.Fatal(seen)
 	}
 }

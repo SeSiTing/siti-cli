@@ -39,7 +39,7 @@ func effects(name string) []string {
 		return []string{"read", "local_probe"}
 	case "init", "ai setup", "ai credential import", "skills install", "proxy git on", "proxy git off", "config edit":
 		return []string{"local_write"}
-	case "ai credential remove", "logs clean":
+	case "ai credential remove", "logs clean", "tools clean-links":
 		return []string{"local_write", "destructive"}
 	case "ai switch", "ai clear", "ai rollback":
 		return []string{"shell_write", "local_write"}

@@ -35,7 +35,7 @@ bash / fish 把 `zsh` 替换为对应名称即可。
 siti status                            # 本机概览
 siti statusline                        # 适合提示符
 siti doctor --json                     # 本地诊断，默认不访问业务服务
-siti doctor --path --strict            # 只检查 PATH 权限，发现风险时返回 1
+siti doctor --path --strict            # 检查 PATH 权限和失效软链接，发现警告时返回 1
 siti doctor --tools --integrations      # 可选调用已安装的 bl-ops 和 coder-cli 的离线检查
 siti config check --strict             # 检查配置和引用
 siti ip --local                        # 不查询公网 IP
@@ -47,6 +47,19 @@ siti tools doctor
 `siti doctor` 默认检查 PATH 目录、目录软链接的目标和沿途上级目录。发现对所有用户可写的目录、空项、相对路径或无法核实的路径时会报警，跳过依赖 PATH 的外部探测。加 `--path` 可单独查看详情，包括已跳过的缺失目录和系统限制写入的目录。检查只读，不会修改权限。
 
 两台电脑分别执行 `siti doctor --json`，把一份报告转移到另一台后运行 `siti doctor --compare baseline.json --json`。比较同一组参数的报告。默认警告不影响退出码，`--strict` 让差异或警告也返回失败。
+
+### 清理 PATH 里的失效软链接
+
+`siti doctor`、`siti doctor --path` 和 `siti doctor --tools` 会检查 PATH 各绝对目录第一层的非隐藏软链接。确认目标不存在时报告 `path.broken_link.*`。链接循环、访问受限等无法核实的情况会在 `--path` 中标为 `skipped`。重复安装请用 `siti tools which <工具名>` 单独核对。
+
+```bash
+siti tools clean-links                               # 默认只预览
+siti tools clean-links --dry-run --json              # 查看可清理项和跳过原因
+siti tools clean-links "$HOME/.local/bin/old" --apply # 只处理指定链接
+siti tools clean-links --apply                       # 处理所有符合条件的链接
+```
+
+仅处理当前用户拥有的链接和目录，跳过共享可写、不可写或路径权限有风险的目录。执行前重新核对目录、链接和目标。原链接移至 `~/.siti/link-backups/<批次>/`，目标文件不动。恢复时对照批次内的 `manifest.json`，确认原位置空闲后将 `backup` 移回 `path`。跨文件系统移动失败时原链接保留。
 
 ## 升级由原安装渠道负责
 

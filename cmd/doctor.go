@@ -291,6 +291,9 @@ func doctor(c *cobra.Command, _ []string) error {
 	if showPath || flagOn(c, "network") || flagOn(c, "tunnel") || flagOn(c, "integrations") {
 		safePath = r.pathChecks(showPath, flagOn(c, "path"))
 	}
+	if showPath && c.Name() == "doctor" {
+		r.linkChecks(flagOn(c, "path"))
+	}
 	if all || flagOn(c, "network") {
 		if safePath {
 			r.networkChecks()
@@ -329,8 +332,8 @@ func doctor(c *cobra.Command, _ []string) error {
 }
 
 func init() {
-	d := &cobra.Command{Use: "doctor", Short: "本机环境与 PATH 权限诊断，默认不访问外部服务", Args: cobra.NoArgs, RunE: doctor}
-	d.Flags().Bool("path", false, "检查 PATH 目录、软链接目标和上级目录的写权限")
+	d := &cobra.Command{Use: "doctor", Short: "诊断本机环境、PATH 权限和失效软链接，默认不访问外部服务", Args: cobra.NoArgs, RunE: doctor}
+	d.Flags().Bool("path", false, "检查 PATH 目录及上级的写权限和目录内失效软链接")
 	for _, name := range []string{"network", "ai", "tools", "tunnel"} {
 		d.Flags().Bool(name, false, "检查 "+name)
 	}

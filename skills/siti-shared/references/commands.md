@@ -23,7 +23,7 @@
 | `commands` | 离线列出命令和可能影响 | read |
 | `config check` | 离线校验 YAML、场景引用与环境变量冲突 | read |
 | `config edit` | 用 VISUAL 或 EDITOR 编辑 YAML 草稿，通过校验后替换 | local_write |
-| `doctor` | 本机环境与 PATH 权限诊断，默认不访问外部服务 | read, local_probe |
+| `doctor` | 诊断本机环境、PATH 权限和失效软链接，默认不访问外部服务 | read, local_probe |
 | `init` | 输出 shell wrapper 配置（添加到 shell 配置文件） | local_write |
 | `ip` | 显示内网和公网 IP 地址 | read, network_read |
 | `logs clean` | 递归预览并确认清理当前目录中的 *.log 文件 | local_write, destructive |
@@ -56,6 +56,7 @@
 | `skills read` | 读取内嵌操作规范 | read |
 | `status` | 汇总本机环境状态 | read, local_probe |
 | `statusline` | 输出单行 Claude 和代理状态 | read |
+| `tools clean-links` | 预览 PATH 失效软链接，显式 --apply 后移入备份 | local_write, destructive |
 | `tools doctor` | 检查 PATH 冲突 | read |
 | `tools list` | 读取已安装工具版本 | read, network_read |
 | `tools which` | 查找生效路径和重复安装 | read |

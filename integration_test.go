@@ -88,6 +88,100 @@ func TestCLI(t *testing.T) {
 			t.Fatal(diff)
 		}
 	})
+	t.Run("path-links", func(t *testing.T) {
+		home, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(home, "bin")
+		if err = os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		run := func(want int, args ...string) string {
+			t.Helper()
+			c := exec.Command(binary, args...)
+			c.Env = []string{"HOME=" + home, "PATH=" + dir + ":" + dir}
+			out, err := c.Output()
+			if c.ProcessState == nil || c.ProcessState.ExitCode() != want {
+				t.Fatalf("%v: %s %v", args, out, err)
+			}
+			return string(out)
+		}
+		first := filepath.Join(dir, "a\n\x1b[31m")
+		second := filepath.Join(dir, "b")
+		live := filepath.Join(dir, "live")
+		outside := filepath.Join(home, "outside")
+		for path, target := range map[string]string{first: "../gone", second: "missing", live: binary, outside: "gone"} {
+			if err = os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		text := run(0, "doctor", "--path")
+		if strings.Contains(text, home) || strings.ContainsRune(text, '\x1b') || !strings.Contains(text, `"~/bin/a\n\x1b[31m"`) {
+			t.Fatal(text)
+		}
+		for _, args := range [][]string{{"doctor", "--tools", "--json"}, {"doctor", "--path", "--json"}} {
+			out := run(0, args...)
+			if !json.Valid([]byte(out)) || !strings.Contains(out, `"id":"path.broken_link.1","status":"warning"`) || !strings.Contains(out, `"id":"path.permissions","status":"ok"`) || strings.Contains(out, "unsafe_path") {
+				t.Fatal(out)
+			}
+		}
+		before := run(1, "doctor", "--path", "--strict", "--json")
+		baseline := filepath.Join(home, "before.json")
+		if err = os.WriteFile(baseline, []byte(before), 0600); err != nil {
+			t.Fatal(err)
+		}
+		clean := func(code int, extra ...string) string {
+			t.Helper()
+			return run(code, append([]string{"tools", "clean-links", "--json"}, extra...)...)
+		}
+		preview := clean(0)
+		if clean(0, "--dry-run") != preview || !strings.Contains(preview, `"planned":2`) || !strings.Contains(preview, `"dry_run":true`) {
+			t.Fatal(preview)
+		}
+		clean(2, "--dry-run", "--apply")
+		for _, bad := range []string{outside, live, "b"} {
+			clean(1, "--apply", first, bad)
+		}
+		if _, err = os.Stat(filepath.Join(home, ".siti")); !os.IsNotExist(err) {
+			t.Fatal("preview or rejected selection created backup")
+		}
+		if _, err = os.Readlink(first); err != nil {
+			t.Fatal(err)
+		}
+		out := clean(0, "--apply", second)
+		var result struct {
+			Planned, Moved int
+			Items          []struct{ Path, Backup string }
+		}
+		if json.Unmarshal([]byte(out), &result) != nil || result.Planned != 1 || result.Moved != 1 || len(result.Items) != 1 || result.Items[0].Path != second {
+			t.Fatal(out)
+		}
+		if dest, err := os.Readlink(result.Items[0].Backup); err != nil || dest != "missing" {
+			t.Fatal("wrong backup", out)
+		}
+		if _, err = os.Readlink(first); err != nil {
+			t.Fatal("non-selected link moved", err)
+		}
+		if out = clean(0, "--apply"); !strings.Contains(out, `"moved":1`) {
+			t.Fatal(out)
+		}
+		if out = clean(0, "--apply"); !strings.Contains(out, `"moved":0`) {
+			t.Fatal(out)
+		}
+		for _, keep := range []string{outside, live} {
+			if _, err = os.Readlink(keep); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out = run(0, "doctor", "--path", "--strict", "--json"); !strings.Contains(out, `"id":"path.links","status":"ok"`) {
+			t.Fatal(out)
+		}
+		diff := run(1, "doctor", "--path", "--strict", "--json", "--compare", baseline)
+		if !strings.Contains(diff, `"differences":["path.broken_link.1","path.broken_link.2","path.links"]`) {
+			t.Fatal(diff)
+		}
+	})
 	t.Run("upgrade", func(t *testing.T) {
 		home := t.TempDir()
 		log := filepath.Join(home, "log")

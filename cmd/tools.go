@@ -66,6 +66,6 @@ func init() {
 	doctor := &cobra.Command{Use: "doctor [tool...]", Short: "检查 PATH 冲突", RunE: listTools}
 	list.Flags().Bool("check", false, "联网检查 bl-ops 和 coder-cli 的最新版本")
 	addJSON(list, which, doctor)
-	parent.AddCommand(list, which, doctor)
+	parent.AddCommand(list, which, doctor, cleanLinksCommand())
 	rootCmd.AddCommand(parent)
 }
