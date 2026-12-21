@@ -1,85 +1,47 @@
 # CLAUDE.md
 
-本文件是项目对所有 AI 编码助手的**唯一真源**（Codex/Cursor/Aider/Copilot 通过 [AGENTS.md](./AGENTS.md) 指向这里）。
-人类开发者也应优先读本文件再动手。
+本文件是本仓库的项目规则。[AGENTS.md](./AGENTS.md) 只负责引导读取。
 
----
+## 项目职责
 
-## 项目概述
+`SeSiTing/siti-cli` 是 macOS / Linux 的个人终端工具。Go 与 Cobra 负责命令，huh 负责交互。覆盖 AI 客户端、代理与网络、隧道、端口、日志、工具诊断和升级。外部工具的业务逻辑和原生更新由各工具负责。
 
-`siti-cli` 是一个 macOS / Linux 个人命令行工具集，Go + Cobra 实现，通过 Homebrew tap 分发，由 goreleaser 自动发布。
-功能：AI 服务商切换、终端代理开关、固定网络配置、SSH tunnel、端口清理、网络检测、IP 查看、日志清理、Homebrew 升级。
+只改本仓库的源码。先核对 `origin`，区分旧副本、Homebrew 已安装程序与独立的 `SeSiTing/homebrew-tap`。配置来自 `~/.zshenv`、`~/.zshrc` 和 `~/.siti/{network,tunnels,profiles}/*.yaml`。
 
-## 技术栈
+## 开发与交付
 
-| 领域 | 选型 |
+1. 在源码仓库执行 `git remote -v`、`git status -sb` 和 `git fetch --prune --tags origin`。核对项目、分支、`origin/main` 和已有改动。以最新主干为基线，保留他人的工作。
+2. 改动时先跑相关测试。涉及命令、参数、权限或输出时，同步命令目录、内嵌 Skill 和测试。用临时 HOME、替身或本地测试服务器验证写入路径，不在常规测试中操作真实业务资源。凭据不得写进代码、日志或测试样例。
+3. 按下文准备版本，运行 `make check`。按文件暂存，检查 `git diff --cached --check` 和 `git diff --cached`，只提交本次改动。开发命令或发布步骤变动时同步更新本文件和 [README.md](./README.md)。
+4. **推送 `main` 会正式发版，文档提交也一样。** 推送前重新 fetch，核对远端基线、来源提交、完整差异和发布影响。确认本批次已获发布授权后再推送。远端有变动先复核，不强推，标签由 CI 创建。
+5. 跟到发布任务结束，再执行 `git fetch --prune --tags origin`，核对远端 `main`、标签指向的提交及制品版本。在对应提交执行 `make verify-release`，报告提交、流水线链接、版本和验收结果。发布验收和本机升级分开，按需执行升级并复查。
+
+### 常用命令
+
+在仓库根目录使用 [Makefile](./Makefile)。需要 Git、Make、[go.mod](./go.mod) 指定的 Go 工具链和支持 `-race` 的 C 编译器。
+
+| 命令 | 何时使用 |
 |---|---|
-| 语言 | Go 1.26.2+（以 `go.mod` 为准） |
-| CLI 框架 | [spf13/cobra](https://github.com/spf13/cobra) |
-| 交互 UI | [charmbracelet/huh](https://github.com/charmbracelet/huh)（Charm 系，活跃） |
-| 配置发现 | AI provider 解析 `~/.zshenv` / `~/.zshrc`；配置文件位于 `~/.siti/{network,tunnels,profiles}/*.yaml` |
-| 测试 | 标准库 `testing` + golden 文件 snapshot |
-| 发布 | [goreleaser](https://goreleaser.com/) — 交叉编译 + Formula 自动更新 |
+| `make help` · `make run ARGS=version` · `make build` | 查看入口、直接运行、构建本机程序 |
+| `make test` | 全量竞态测试。可用 `PKG` 指定包、`RUN` 过滤测试名 |
+| `make smoke` | 临时构建，离线检查版本、命令说明和内嵌 Skill |
+| `make check` | 提交前和 CI 共用的完整检查，含格式、依赖、vet、构建、竞态测试、冒烟和发布检查 |
+| `make release-check` | 用本地标签离线检查版本和发布逻辑 |
+| `make snapshot` | 在本地生成并校验预览包，不打标签、不上传 |
+| `make verify-release` | 联网复验当前正式版，需已拉取对应标签 |
 
-## 开发流程
+`make fmt` 会改写源码。`make tidy` 只检查依赖差异和完整性，需要更新依赖时再运行 `go mod tidy` 并检查差异。
 
-```bash
-make help          # 列出所有命令
-make build         # 构建到 ./siti
-make test          # go test -race -count=1 ./...，可指定 PKG 和 RUN
-make tidy          # go mod tidy -diff 和 go mod verify
-make smoke         # 临时编译，检查版本、schema、内嵌说明和生成的命令目录
-make check         # 与 CI 一致的完整检查
-make release-check # 离线校验版本、变更记录和发布脚本
-make snapshot      # 本地 GoReleaser 快照和校验和
-make verify-release # 使用 gh 从 GitHub 复验最新正式版和 Homebrew 配方
-go run . ai list   # 直接跑某个命令
-```
+本地构建输出 `./siti`。例如用 `make test PKG=./internal/shell RUN=TestWrapper` 复查 Shell。完整检查还需 Python 3，准备好 Bash、Zsh、Fish 和 lsof，避免真实 Shell 用例跳过。
 
-源码改完直接 `go run .` 验证；不需要先构建。
+## 版本与发布
 
-## 版本发布流程
-
-1. 修改 `version.go` 中的 `var version = "X.Y.Z"`
-2. 更新 `CHANGELOG.md`，加一段 ISO 日期 + 版本号
-3. 执行 `make check` 后推送到 `main` 分支
-
-### 版本号升级规则（AI 助手必须遵守）
-
-本项目是 main 分支即发版的一条流（trunk-based）流程：**每次提交都代表一次发版**。
-
-#### 硬性规则
-
-- **每次提交必须升级 patch 位（z）**：`2.0.9` → `2.0.10`，无例外。
-- **AI 只允许升 z**：任何代码变更（bug 修复、重构、文档、测试）都直接 +1，不需要用户提醒或确认。
-- **禁止升 minor / major**：除非用户明确说"升 minor"或"升 major"，否则 AI 不得触碰 x 和 y 位。
-
-#### 提交流程
-
-每次 `git commit` 时，AI 必须在同一批 staged 变更中包含：
-1. `version.go` 中 z +1
-2. `CHANGELOG.md` 中新增对应条目
-
-提交完成后，在输出中追加一行 `→ 版本: vX.Y.Z`，方便用户确认。
-
-#### CI 门禁
-
-`publish-on-version-bump.yml` 会对比上一个 git tag 与新版本：
-- 仅 patch 升级必须严格 +1，并有对应日期的 CHANGELOG 条目。构建、vet、测试、依赖检查和命令文档检查通过后才能发布。
-- minor 升级：要求 commit message 含 `[minor-bump]`
-- major 升级：要求 commit message 含 `[major-bump]`
-- 不满足则发版任务失败，强制人工确认
-
-GitHub Actions 自动：
-- 从 `version.go` 提取版本 → 创建 `vX.Y.Z` tag → push
-- goreleaser 用该 tag 交叉编译（darwin/linux × amd64/arm64）
-- 上传 GitHub Release + checksums + 自动更新 `SeSiTing/homebrew-tap` 仓库的 `Formula/siti-cli.rb`
-
-发布任务从 GitHub 下载四份归档并核验校验和、补全和当前平台的程序版本。只有验证通过才写入 tap，写入后回读远端文件。已有正式发布时，重跑复用归档。若只创建了标签，重跑主干任务或从 Actions 选择 "Release from Tag" 继续。旧版补发不会回退最新配方。
-
-**所需 secrets**（仓库 Settings → Secrets and variables → Actions）：
-- `HOMEBREW_TAP_TOKEN` 仅需对单独的 `SeSiTing/homebrew-tap` 仓库有 contents 写权限。当前源码仓库由 `GITHUB_TOKEN` 发布。
-- `.github/release.py` 检查版本、提交和标签，校验四份归档后生成 Formula。手动补发旧版不会将 tap 回退到旧版。
+1. **每次提交都要将 [version.go](./version.go) 的补丁号严格加一**，文档、测试也适用。同次暂存 [CHANGELOG.md](./CHANGELOG.md)，在顶部新增 `## YYYY-MM-DD — vX.Y.Z` 和变更说明。提交完成后在回复末尾追加 `→ 版本: vX.Y.Z`。
+2. 默认只升补丁号。只有用户明确要求才升 minor 或 major，对应提交消息须含 `[minor-bump]` 或 `[major-bump]`，低位归零。[版本检查](./.github/release.py) 对比最新数字标签、提交和变更记录。
+3. `make snapshot` 使用 GoReleaser 在 `dist/` 生成四份本地归档。[GitHub Actions](./.github/workflows/publish-on-version-bump.yml) 复用 [CI](./.github/workflows/ci.yml) 的 `make check`，通过后创建 `vX.Y.Z` 标签，发布 macOS / Linux × amd64 / arm64 的 GitHub Release 和校验和。
+4. 发布任务下载四份归档，验证校验和、Shell 补全和当前平台的程序版本，再更新和回读独立 tap 的 `Formula/siti-cli.rb`。`GITHUB_TOKEN` 发布源码仓库制品，`HOMEBREW_TAP_TOKEN` 只需对 tap 仓库的 contents 写权限。复验使用已登录的 `gh` 运行 `make verify-release`。
+5. 若已有标签但发布中断，重跑原任务或在 `main` 使用 [Release from Tag](./.github/workflows/release-from-tag.yml) 补发。重试复用已发布归档，旧版补发不得回退最新配方。
+6. 本机用 `siti upgrade --self --dry-run` 预览，按需执行 `siti upgrade --self`。重新启动命令后用 `siti version --check --json` 和 `brew test SeSiTing/tap/siti-cli` 验证。
 
 ## 架构
 
@@ -107,7 +69,7 @@ GitHub Actions 自动：
 ├── .editorconfig / .gitignore / .goreleaser.yml
 │
 ├── .github/workflows/
-│   ├── ci.yml                    # PR 检查：build/vet/test/tidy
+│   ├── ci.yml                    # PR 与发布共用 make check
 │   ├── publish-on-version-bump.yml  # main 推送时自动发版
 │   └── release-from-tag.yml      # 手动补发遗漏的 release
 │
@@ -171,24 +133,19 @@ GitHub Actions 自动：
 package cmd
 
 import (
-    "fmt"
-    "github.com/SeSiTing/siti-cli/internal/shell"
-    "github.com/spf13/cobra"
+	"fmt"
+
+	"github.com/spf13/cobra"
 )
 
 var fooCmd = &cobra.Command{
-    Use:   "foo",
-    Short: "一行描述",
-    Args:  cobra.NoArgs,
-    RunE: func(c *cobra.Command, args []string) error {
-        // 普通命令：直接 fmt.Println / printErr，return nil
-        fmt.Println("结果")
-
-        // 需要改父 shell 环境时：
-        // Eval(c, shell.Export("FOO", "bar"))
-        // return nil
-        return nil
-    },
+	Use:   "foo",
+	Short: "一行描述",
+	Args:  cobra.NoArgs,
+	RunE: func(c *cobra.Command, args []string) error {
+		fmt.Fprintln(c.OutOrStdout(), "结果")
+		return nil
+	},
 }
 
 func init() { rootCmd.AddCommand(fooCmd) }
@@ -225,7 +182,7 @@ func init() { rootCmd.AddCommand(fooCmd) }
 - 所有 `internal/` 包**应有测试**
 - `internal/shell/wrapper_test.go` 用 golden 文件做 snapshot；改 wrapper 后跑 `go test ./internal/shell -update` 刷新
 - `cmd/` 的写入、预览、验收和错误路径应覆盖自动化测试。涉及真实 Shell 时用临时 HOME，外部更新与线上服务用替身或本地测试服务器。
-- 提交前必跑 `make test && make tidy`
+- 提交前运行 `make check`，已覆盖 `make test && make tidy` 的全量测试和依赖检查。
 
 ## 输出风格规范（CLI 文案）
 
@@ -262,6 +219,6 @@ func init() { rootCmd.AddCommand(fooCmd) }
 - 不要在 wrapper 里加 grep 白名单过滤
 - 不要新增 `bin/` `src/` `scripts/` `docs/` 这些已被删除的目录
 
-## 当前已知技术债
+## 需要单独验证的操作
 
 - Wi-Fi 系统写入、付费推理、真实发布与真实软件升级需要单独的受控验证。常规测试避免修改开发机和外部服务。

@@ -1,9 +1,5 @@
 # AGENTS.md
 
-This file is the entry point for AI coding assistants
-(Codex, Cursor, Aider, Continue, Copilot, etc.).
+开始任务前先完整阅读同目录的 [CLAUDE.md](./CLAUDE.md)，按其中的开发、测试、发布和验收流程执行。
 
-→ **Single source of truth: [CLAUDE.md](./CLAUDE.md)**
-
-All project guidance — architecture, conventions, commands, release flow — lives in
-`CLAUDE.md`. Read it before making changes. Do not duplicate its contents here.
+项目规则只维护在 `CLAUDE.md`。本文件仅作入口，不复制规则。
