@@ -112,7 +112,7 @@ var aiDoctorCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("读取配置失败: %w", err)
 		}
-		r := report{Schema: "1", Tool: "siti", Version: c.Root().Version, Status: "ok", Offline: true}
+		r := report{Schema: "1", Tool: "siti", Version: c.Root().Version, Status: "ok", Offline: new(true)}
 		r.aiChecks(c.Context())
 		for _, p := range providers {
 			if p.IsSkipped(config.ReadSkipList()) {

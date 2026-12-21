@@ -16,7 +16,7 @@ import (
 )
 
 var Native = []string{"bl-ops", "coder-cli"}
-var Known = []string{"siti", "bl-ops", "coder-cli", "claude", "codex", "grok", "lark-cli", "uv", "brew", "npm", "git", "ssh", "lsof", "ccusage"}
+var Known = []string{"siti", "bl-ops", "coder-cli", "claude", "codex", "grok", "lark-cli", "uv", "brew", "npm", "git", "gh", "ssh", "lsof", "ccusage"}
 
 type Installation struct {
 	Name     string   `json:"name"`

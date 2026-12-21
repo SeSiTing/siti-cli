@@ -28,54 +28,100 @@ func (b *ghOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func ghPath() string {
+func ghPath() (string, string) {
 	path, err := exec.LookPath("gh")
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", "not_installed"
+	}
 	if err != nil || !filepath.IsAbs(path) || len(InspectPath(filepath.Dir(path))) != 0 {
-		return ""
+		return "", "unsafe_path"
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || len(InspectPath(filepath.Dir(real))) != 0 {
-		return ""
+		return "", "unsafe_path"
 	}
 	info, err := os.Stat(real)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0002 != 0 {
-		return ""
+		return "", "unsafe_path"
 	}
-	return real
+	return real, ""
 }
 
 // A nil response permits a public request. Never extract a token or probe login separately.
-func ghRelease(ctx context.Context) (*http.Response, error) {
-	path := ghPath()
+func ghAPI(ctx context.Context, route string) (*http.Response, string, error) {
+	path, reason := ghPath()
 	if path == "" {
-		return nil, nil
+		return nil, reason, nil
 	}
-	cmd := exec.CommandContext(ctx, path, "api", "--hostname", "github.com", "--include", releasePath)
-	cmd.Env = append(os.Environ(), "GH_HOST=github.com", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_FORCE_TTY=", "GH_DEBUG=", "NO_COLOR=1", "SITI_EVAL_FILE=")
+	cmd := exec.CommandContext(ctx, path, "api", "--hostname", "github.com", "--include", route)
+	// Setting GH_HOST can bypass gh's login check even with an empty configuration.
+	cmd.Env = append(os.Environ(), "GH_HOST=", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_FORCE_TTY=", "GH_DEBUG=", "NO_COLOR=1", "SITI_EVAL_FILE=")
 	cmd.WaitDelay = time.Second
 	var output ghOutput
 	cmd.Stdout = &output
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, "unknown", ctx.Err()
 	}
 	var exit *exec.ExitError
 	if len(output) == 0 && errors.As(err, &exit) && exit.ExitCode() == 4 {
-		return nil, nil
+		return nil, "not_logged_in", nil
 	}
 	resp, parseErr := http.ReadResponse(bufio.NewReader(bytes.NewReader(output)), nil)
 	if parseErr != nil {
-		return nil, errors.New("gh 查询 GitHub 失败，请检查网络和 gh 登录状态")
+		return nil, "unknown", errors.New("gh 查询 GitHub 失败，请检查网络和 gh 登录状态")
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		resp.Body.Close()
-		return nil, nil
+		return nil, "invalid", nil
 	}
 	if err != nil && resp.StatusCode == http.StatusOK {
 		resp.Body.Close()
-		return nil, errors.New("gh 未能完成 GitHub 版本查询")
+		return nil, "unknown", errors.New("gh 未能完成 GitHub 查询")
 	}
-	return resp, nil
+	if resp.StatusCode != http.StatusOK {
+		return resp, "unknown", nil
+	}
+	return resp, "authenticated", nil
+}
+
+type githubAccess struct {
+	Auth   string `json:"auth"`
+	Source string `json:"source"`
+}
+
+// With only another host configured, gh can still use github.com's public REST core quota.
+func (a *githubAccess) checkCoreLimit(limit int) {
+	const anonymousCoreLimit = 60
+	if a.Source == "gh" && limit == anonymousCoreLimit {
+		a.Auth, a.Source = "not_logged_in", "anonymous"
+	}
+}
+
+func githubGet(ctx context.Context, route, endpoint string) (*http.Response, githubAccess, error) {
+	resp, auth, err := ghAPI(ctx, route)
+	access := githubAccess{Auth: auth, Source: "gh"}
+	if err != nil || resp != nil {
+		if resp != nil && resp.Header.Get("X-RateLimit-Resource") == "core" {
+			limit, _ := strconv.Atoi(resp.Header.Get("X-RateLimit-Limit"))
+			access.checkCoreLimit(limit)
+		}
+		return resp, access, err
+	}
+	access.Source = "anonymous"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, access, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, access, ctx.Err()
+		}
+		return nil, access, errors.New("连接 GitHub 失败，请检查网络")
+	}
+	return resp, access, nil
 }
 
 type GitHubRateLimit struct {
@@ -94,7 +140,7 @@ func (e *GitHubRateLimit) Error() string {
 	return msg + "，请在 " + e.RetryAt.Local().Format("2006-01-02 15:04:05 MST") + " 后重试"
 }
 
-func releaseError(resp *http.Response, source string) error {
+func githubError(resp *http.Response, source string) error {
 	status := resp.StatusCode
 	failure := fmt.Errorf("GitHub 返回 HTTP %d", status)
 	if status != http.StatusForbidden && status != http.StatusTooManyRequests {

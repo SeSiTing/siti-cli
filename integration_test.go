@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,87 @@ esac`)
 			t.Fatal("unexpected gh calls", err)
 		}
 	})
+	t.Run("github-doctor", func(t *testing.T) {
+		home := t.TempDir()
+		trace := filepath.Join(home, "calls")
+		executable(t, filepath.Join(home, "gh"), `
+echo "$*" >> "$HOME/calls"
+echo private-diagnostic >&2
+test -z "$GH_HOST" && test -z "$GH_DEBUG" || exit 2
+case "$CASE" in
+  limit) printf 'HTTP/2.0 429 Too Many Requests\r\nRetry-After: Wed, 18 May 2033 03:33:20 GMT\r\n\r\nprivate-diagnostic'; exit 1;;
+  bad) printf 'HTTP/2.0 200 OK\r\n\r\nprivate-diagnostic';;
+  *) printf 'HTTP/2.0 200 OK\r\n\r\n{"resources":{"core":{"limit":5000,"remaining":%s,"reset":2000000000}}}' "$CASE";;
+esac`)
+		run := func(mode string, want int, args ...string) string {
+			t.Helper()
+			c := exec.Command(binary, append([]string{"doctor"}, args...)...)
+			c.Env = []string{"HOME=" + home, "PATH=" + home + ":/usr/bin:/bin:/usr/sbin:/sbin", "CASE=" + mode, "GH_HOST=other.invalid", "GH_DEBUG=api", "TZ=UTC"}
+			if slices.Contains(args, "--github") {
+				c.Env = append(c.Env, "HTTPS_PROXY=http://127.0.0.1:1")
+			}
+			var stderr strings.Builder
+			c.Stderr = &stderr
+			out, err := c.Output()
+			if c.ProcessState == nil || c.ProcessState.ExitCode() != want || strings.Contains(string(out)+stderr.String(), "private-") || want == 0 && stderr.Len() != 0 {
+				t.Fatalf("%v: %v", args, err)
+			}
+			if want == 2 && !strings.Contains(stderr.String(), "invalid_arguments") {
+				t.Fatal(stderr.String())
+			}
+			return string(out)
+		}
+		for _, args := range [][]string{{"--json"}, {"--tools", "--json"}} {
+			out := run("123", 0, args...)
+			if !strings.Contains(out, `"offline":true`) || !strings.Contains(out, `"id":"tools.gh"`) || strings.Contains(out, `"github":{`) {
+				t.Fatal(out)
+			}
+		}
+		run("123", 2, "--github", "--compare", "baseline", "--json")
+		if _, err := os.Stat(trace); !os.IsNotExist(err) {
+			t.Fatal("unexpected gh request")
+		}
+		out := run("123", 0, "--github", "--strict", "--json")
+		var result struct {
+			Offline *bool
+			Status  string
+			Checks  []struct{ ID, Status string }
+			GitHub  struct {
+				Source, Auth string
+				Core         struct {
+					Limit, Remaining int
+					ResetAt          string `json:"reset_at"`
+				}
+			}
+		}
+		if json.Unmarshal([]byte(out), &result) != nil || result.Offline == nil || *result.Offline || result.Status != "ok" || len(result.Checks) != 2 || result.Checks[0].ID != "github.auth" || result.Checks[1].ID != "github.rate_limit" {
+			t.Fatal(out)
+		}
+		g := result.GitHub
+		if g.Auth != "authenticated" || g.Source != "gh" || g.Core.Limit != 5000 || g.Core.Remaining != 123 || g.Core.ResetAt != "2033-05-18T03:33:20Z" {
+			t.Fatal(g)
+		}
+		baseline := filepath.Join(home, "online.json")
+		if err := os.WriteFile(baseline, []byte(out), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run("123", 1, "--tools", "--compare", baseline, "--json")
+		if out := run("123", 0, "--github", "--tools"); !strings.Contains(out, "tools.gh") || !strings.Contains(out, "gh 已登录") || !strings.Contains(out, "123/5000") || !strings.Contains(out, "重置") {
+			t.Fatal(out)
+		}
+		for _, mode := range []string{"0", "limit", "bad"} {
+			out := run(mode, 1, "--github", "--strict", "--json")
+			if !json.Valid([]byte(out)) || !strings.Contains(out, `"id":"github.rate_limit","status":"warning"`) || strings.Contains(out, `"retry_at":"2033-05-18T03:33:20Z"`) != (mode != "bad") {
+				t.Fatal(out)
+			}
+		}
+		if out := run("0", 0, "--github", "--json"); !strings.Contains(out, `"remaining":0`) {
+			t.Fatal(out)
+		}
+		if calls, err := os.ReadFile(trace); err != nil || string(calls) != strings.Repeat("api --hostname github.com --include rate_limit\n", 6) {
+			t.Fatalf("unexpected gh calls %q", calls)
+		}
+	})
 	t.Run("path-permissions", func(t *testing.T) {
 		home, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -88,7 +170,7 @@ esac`)
 		if err := os.Chmod(dir, 0777); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"git", "scutil", "ps", "ssh", "coder-cli", "bl-ops"} {
+		for _, name := range []string{"git", "scutil", "ps", "ssh", "coder-cli", "bl-ops", "gh"} {
 			executable(t, filepath.Join(dir, name), `echo unexpected >> "$HOME/calls"`)
 		}
 		run := func(want int, args ...string) string {
@@ -108,7 +190,7 @@ esac`)
 		if !strings.Contains(text, `0777 "~/shared\n\x1b[31m"`) {
 			t.Fatal(text)
 		}
-		for _, args := range [][]string{{"--json"}, {"--tools", "--integrations", "--json"}, {"--network", "--json"}} {
+		for _, args := range [][]string{{"--json"}, {"--tools", "--integrations", "--json"}, {"--network", "--json"}, {"--github", "--json"}} {
 			out := run(0, args...)
 			if !json.Valid([]byte(out)) || !strings.Contains(out, `"id":"path.permissions","status":"warning"`) ||
 				!strings.Contains(out, `"status":"skipped","value":"unsafe_path"`) {

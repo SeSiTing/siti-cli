@@ -12,7 +12,10 @@ func TestCatalog(t *testing.T) {
 			t.Fatal(d)
 		}
 		seen[d.Name] = true
-		if d.Name == "version" && (d.Interactive || d.RequiresAuth || !slices.Contains(d.Effects, "network_read") || !slices.Contains(d.Effects, "local_probe")) {
+		if (d.Name == "version" || d.Name == "doctor") && (d.Interactive || d.RequiresAuth || !slices.Contains(d.Effects, "network_read") || !slices.Contains(d.Effects, "local_probe")) {
+			t.Fatal(d)
+		}
+		if d.Name == "doctor" && !slices.Contains(d.Flags, "github") {
 			t.Fatal(d)
 		}
 		if d.Name == "port kill" && (!slices.Contains(d.Effects, "destructive") || !d.DryRun) {

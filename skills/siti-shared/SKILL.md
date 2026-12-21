@@ -3,7 +3,7 @@ name: siti-shared
 description: 与当前 siti 二进制配套的本地诊断、预览和执行规范，由 siti 入口按需读取。
 ---
 
-从 `siti doctor --json` 开始。只关注某个领域时加 `--path`、`--network`、`--ai`、`--tools` 或 `--tunnel`。报告中 warning 表示需要核对，使用 `--strict` 可让警告也返回失败。
+从离线的 `siti doctor --json` 开始。只关注某个领域时加 `--path`、`--network`、`--ai`、`--tools` 或 `--tunnel`。用 `siti doctor --github` 联网核实 gh 登录态和 REST API 额度。报告中 warning 表示需要核对，使用 `--strict` 可让警告也返回失败。
 
 用 `siti skills read siti-shared references/<文件名>.md` 读取所需说明。
 

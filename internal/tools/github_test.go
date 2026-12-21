@@ -28,7 +28,7 @@ func fakeGitHubCLI(t *testing.T, output string, code int) string {
 	script := `#!/bin/sh
 echo "$@" >> "$TRACE"
 test "$GH_PROMPT_DISABLED" = 1 && test "$GH_NO_UPDATE_NOTIFIER" = 1 &&
-test "$GH_HOST" = github.com && test -z "$GH_DEBUG" && test -z "$SITI_EVAL_FILE" &&
+test -z "$GH_HOST" && test -z "$GH_DEBUG" && test -z "$SITI_EVAL_FILE" &&
 test "$GH_CONFIG_DIR/gh" = "$0" || exit 55
 echo private-diagnostic >&2
 printf '%s' "$RESULT"
@@ -56,6 +56,7 @@ func TestReleaseSource(t *testing.T) {
 		public         int32
 	}{
 		{"logged in", good, 0, "gh", 0},
+		{"other host only", strings.Replace(good, "Content-Type", "X-RateLimit-Resource: core\r\nX-RateLimit-Limit: 60\r\nContent-Type", 1), 0, "anonymous", 0},
 		{"not logged in", "", 4, "anonymous", 1},
 		{"expired login", "HTTP/2.0 401 Unauthorized\r\n\r\n{}", 1, "anonymous", 1},
 		{"not installed", "", 0, "anonymous", 1},

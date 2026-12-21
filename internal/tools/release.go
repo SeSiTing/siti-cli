@@ -34,29 +34,13 @@ func latest(ctx context.Context, endpoint, current string) (Release, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	source := "gh"
-	resp, err := ghRelease(ctx)
+	resp, access, err := githubGet(ctx, releasePath, endpoint)
 	if err != nil {
 		return Release{}, err
 	}
-	if resp == nil {
-		source = "anonymous"
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return Release{}, err
-		}
-		req.Header.Set("Accept", "application/vnd.github+json")
-		resp, err = http.DefaultClient.Do(req)
-		if err != nil {
-			if ctx.Err() != nil {
-				return Release{}, ctx.Err()
-			}
-			return Release{}, fmt.Errorf("连接 GitHub 失败，请检查网络")
-		}
-	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Release{}, releaseError(resp, source)
+		return Release{}, githubError(resp, access.Source)
 	}
 	var data struct {
 		Tag               string `json:"tag_name"`
@@ -74,5 +58,5 @@ func latest(ctx context.Context, endpoint, current string) (Release, error) {
 		}
 		return r
 	}, data.Body)
-	return Release{Update: u, Notes: notes, URL: "https://github.com/SeSiTing/siti-cli/releases/tag/" + data.Tag, Source: source}, nil
+	return Release{Update: u, Notes: notes, URL: "https://github.com/SeSiTing/siti-cli/releases/tag/" + data.Tag, Source: access.Source}, nil
 }

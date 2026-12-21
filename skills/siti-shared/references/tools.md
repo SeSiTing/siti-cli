@@ -1,5 +1,7 @@
 # 工具维护
 
+`siti doctor --github --json` 联网检查 github.com。查看 `github.auth` 和 `github.source`，再看 `github.core.remaining`、`limit` 和 `reset_at`。未登录时检查的是匿名额度。若没有 `core`，额度未知。终端用本地时间，JSON 用 UTC。默认 `doctor` 只检查 `gh` 的安装来源，不验证登录。
+
 `siti version --json` 离线读取本机版本。`siti version --check --json` 优先复用 `gh` 的 github.com 登录态，成功时 `source` 为 `gh`。未安装、路径不安全、未登录或认证失效时会匿名查询，`source` 为 `anonymous`。无需读取或复制令牌。收到限流错误后先看 stderr 的 `retry_at`，避免重复请求。
 
 `siti tools which <name>` 区分实际执行路径与同名程序。多条路径不代表可以删除其中任一份。

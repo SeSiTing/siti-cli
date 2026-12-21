@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-21 — v2.0.51
+
+- 新增 `siti doctor --github`，检查 `gh` 在 github.com 的登录态、REST core 剩余额度和重置时间。默认诊断保持离线。
+- 修正空配置或只配置了其他主机时，`version --check` 可能将匿名请求标为已认证的问题。
+
 ## 2026-12-21 — v2.0.50
 
 - `siti version --check` 优先复用本机 `gh` 的 GitHub 登录态。未安装、未登录或认证失效时回退到匿名查询。JSON 增加 `source`，遇到限流时提示可重试时间。

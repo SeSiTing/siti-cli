@@ -37,6 +37,8 @@ siti statusline                        # 适合提示符
 siti doctor --json                     # 本地诊断，默认不访问业务服务
 siti doctor --path --strict            # 检查 PATH 权限和失效软链接，发现警告时返回 1
 siti doctor --tools --integrations      # 可选调用已安装的 bl-ops 和 coder-cli 的离线检查
+siti doctor --github                   # 联网核实 gh 登录态、剩余额度和重置时间
+siti doctor --github --strict --json   # 有警告时返回 1，完整报告仍写入 stdout
 siti config check --strict             # 检查配置和引用
 siti ip --local                        # 不查询公网 IP
 siti tools list                        # 工具来源、版本、重复安装
@@ -47,6 +49,14 @@ siti tools doctor
 `siti doctor` 默认检查 PATH 目录、目录软链接的目标和沿途上级目录。发现对所有用户可写的目录、空项、相对路径或无法核实的路径时会报警，跳过依赖 PATH 的外部探测。加 `--path` 可单独查看详情，包括已跳过的缺失目录和系统限制写入的目录。检查只读，不会修改权限。
 
 两台电脑分别执行 `siti doctor --json`，把一份报告转移到另一台后运行 `siti doctor --compare baseline.json --json`。比较同一组参数的报告。默认警告不影响退出码，`--strict` 让差异或警告也返回失败。
+
+### 检查 GitHub 登录态和 API 额度
+
+默认诊断只检查 `gh` 的安装来源，`siti doctor --github` 才联网。它复用 `siti version --check` 的认证方式，访问 [GitHub 额度接口](https://docs.github.com/en/rest/rate-limit/rate-limit)，显示版本查询使用的 REST `core` 额度。搜索和 GraphQL 有各自的额度。
+
+未安装 `gh`、未登录或凭据失效时会显示匿名额度和登录提示。PATH 存在写入风险时跳过探测。网络错误会标为无法确认。登录不可用、额度耗尽或查询失败均会产生警告。
+
+`--json` 报告中的 `github.auth` 和 `github.source` 分别描述登录态和查询来源。`github.core` 给出 `remaining`、`limit` 和 UTC 时间 `reset_at`。查不到额度时省略 `core`，避免与剩余 0 次混淆。限流且已知重试时间时增加 `github.retry_at`。联网报告标记为 `offline: false`，不可用于 `--compare`。
 
 ### 清理 PATH 里的失效软链接
 
