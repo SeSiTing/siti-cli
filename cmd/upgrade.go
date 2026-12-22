@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/SeSiTing/siti-cli/internal/tools"
 	"github.com/spf13/cobra"
@@ -162,6 +163,7 @@ func recordFailed(stages []upgradeStage) error {
 }
 
 func runUpgrade(c *cobra.Command, _ []string) error {
+	start := time.Now()
 	names, err := selectTargets(c)
 	if err != nil {
 		return err
@@ -177,6 +179,9 @@ func runUpgrade(c *cobra.Command, _ []string) error {
 	for _, name := range names {
 		s := upgradeStage{Target: name, Status: "current"}
 		if !wantsJSON(c) {
+			if len(stages) > 0 {
+				fmt.Fprintln(c.OutOrStdout())
+			}
 			fmt.Fprintf(c.OutOrStdout(), "── %s ──\n", name)
 		}
 		var stageErr error
@@ -204,13 +209,15 @@ func runUpgrade(c *cobra.Command, _ []string) error {
 		}
 		stages = append(stages, s)
 		if !wantsJSON(c) {
-			for _, p := range s.Packages {
-				fmt.Fprintf(c.OutOrStdout(), "  %s  %s → %s\n", p.Name, p.Current, p.Latest)
+			if s.Status == "current" && len(s.Packages) == 0 {
+				fmt.Fprintln(c.OutOrStdout(), "  ✓ 已是最新")
+			}
+			if preview || (name != "brew" && name != "npm") {
+				printUpgradeItems(c.OutOrStdout(), s.Packages, flagOn(c, "verbose"))
 			}
 			if s.Cleanup {
 				fmt.Fprintln(c.OutOrStdout(), "  brew autoremove + cleanup --prune=all（仅在升级并验证成功后）")
 			}
-			fmt.Fprintln(c.OutOrStdout(), " ", strings.TrimSpace(s.Status+" "+s.Channel))
 		}
 		if name == "self" && !preview {
 			restart = s.Status == "updated"
@@ -226,7 +233,12 @@ func runUpgrade(c *cobra.Command, _ []string) error {
 	}
 	if wantsJSON(c) {
 		failures = append(failures, writeJSON(c, map[string]any{"dry_run": preview, "stages": stages, "restart_required": restart, "deferred_targets": names[len(stages):], "ok": len(failures) == 0}))
-	} else if restart {
+		return errors.Join(failures...)
+	}
+	if len(stages) > 0 {
+		printUpgradeSummary(c.OutOrStdout(), stages, names[len(stages):], preview, time.Since(start))
+	}
+	if restart {
 		fmt.Fprintln(c.OutOrStdout(), "→ siti-cli 已更新，建议重新运行: siti upgrade")
 	} else if preview {
 		fmt.Fprintln(c.OutOrStdout(), "→ 仅预览，未执行更新，Homebrew 使用本地索引")
@@ -285,6 +297,7 @@ func init() {
 	c.Flags().Bool("tools", false, "升级已安装的 bl-ops 和 coder-cli")
 	c.Flags().Bool("all", false, "所有目标")
 	c.Flags().StringSlice("exclude", nil, "排除目标或指定包，例如 brew,npm:@scope/pkg,brew:node")
+	c.Flags().Bool("verbose", false, "显示完整版本和构建标识")
 	c.Flags().Bool("cleanup", false, "升级并验证成功后额外执行 brew autoremove 与 cleanup --prune=all")
 	c.Flags().Bool("only-failed", false, "只重试上次失败的升级目标")
 	c.Flags().BoolP("dry-run", "n", false, "仅读取可用更新，不执行更新")

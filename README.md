@@ -76,6 +76,8 @@ siti tools clean-links --apply                       # 处理所有符合条件�
 ```bash
 siti version --check                   # 优先通过 gh 查询 GitHub 正式版和更新说明
 siti version --check --json            # source 显示 gh 或 anonymous
+siti upgrade --dry-run                 # 审核版本变化与跨主版本提示
+siti upgrade --dry-run --verbose       # 展开完整构建标识
 siti upgrade --dry-run --json          # 默认 self + brew + npm
 siti upgrade --all --dry-run           # 额外包含已安装的 bl-ops 和 coder-cli
 siti upgrade --tools                   # 只更新原生安装的两种工具

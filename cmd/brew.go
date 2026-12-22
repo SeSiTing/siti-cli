@@ -59,10 +59,10 @@ func packageUpgrade(c *cobra.Command, s *upgradeStage, preview bool) error {
 		if len(names) == 0 {
 			continue
 		}
+		if !wantsJSON(c) {
+			printUpgradeItems(c.OutOrStdout(), group, flagOn(c, "verbose"))
+		}
 		if interactive {
-			for _, p := range group {
-				fmt.Fprintf(c.OutOrStdout(), "%s  %s → %s\n", p.Name, p.Current, p.Latest)
-			}
 			if !confirm(c, input, "升级以上 "+kind+"？") {
 				continue
 			}
@@ -84,6 +84,9 @@ func packageUpgrade(c *cobra.Command, s *upgradeStage, preview bool) error {
 		return err
 	}
 	if len(applied) == 0 {
+		if len(failures) > 0 {
+			return errors.Join(failures...)
+		}
 		s.Status = "skipped"
 		return nil
 	}
@@ -120,6 +123,7 @@ func init() {
 	brew := &cobra.Command{Use: "brew", Short: "Homebrew 辅助命令"}
 	up := &cobra.Command{Use: "up", Short: "Homebrew 更新、升级、验证，可选清理", Args: cobra.NoArgs, RunE: runUpgrade}
 	up.Flags().Bool("cleanup", false, "升级并验证成功后额外执行 autoremove 与 cleanup --prune=all")
+	up.Flags().Bool("verbose", false, "显示完整版本和构建标识")
 	up.Flags().BoolP("interactive", "i", false, "逐步确认升级和清理")
 	up.Flags().BoolP("dry-run", "n", false, "使用本地索引预览，不执行更新")
 	addJSON(up)
