@@ -16,9 +16,9 @@ for(const browser of ['iab','chrome'])test(browser,async()=>{
  assert.equal(opens,1)
 })
 
-test('666 must not fall back to 999',async()=>{
- const p={origin:'https://accounts.google.com',browser:'chrome',profile:'666'}
- const profiles=['999','666'].map((x,i)=>({id:String(i+3),type:'extension',name:'Chrome',profileName:'Siting'+x}))
+for(const profile of ['666','9909'])test(profile+' must not fall back to 999',async()=>{
+ const p={origin:'https://accounts.google.com',browser:'chrome',profile}
+ const profiles=['999',profile].map((x,i)=>({id:String(i+3),type:'extension',name:'Chrome',profileName:'Siting'+x}))
  const api={listBrowsers:async()=>profiles,listTabs:async({browser})=>{assert.equal(browser,'4');return [{id:'x',url:p.origin}]}}
  assert.equal((await connect(api,p)).browserId,'4')
  profiles.pop()

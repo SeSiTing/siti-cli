@@ -9,7 +9,7 @@ export async function connect(cua, plan) {
       (!allowed.includes(url.hostname)&&!blacklake.test(url.hostname))) return {status:'blocked'}
   try {
     const profile=plan.profile??'999'
-    if(browser==='chrome'&&!['999','666'].includes(profile))return {status:'blocked'}
+    if(browser==='chrome'&&!['999','666','9909'].includes(profile))return {status:'blocked'}
     const matches=(await cua.listBrowsers({emit:false})).filter(b=>browser==='iab'
       ? b.type==='iab'
       : b.type==='extension'&&b.name==='Chrome'&&b.profileName==='Siting'+profile)

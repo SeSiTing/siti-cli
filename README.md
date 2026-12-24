@@ -375,4 +375,4 @@ macOS 打开已解锁的中文密码 App，选择全部并清空搜索。运行 
 
 用 `siti passwords title apple 666 --region 美区` 预览短标题。登录适配器可用 `node --test skills/siti-login/browser.test.mjs` 离线验证。
 
-Chrome 登录默认复用 Siting999。用 `siti auth plan google 666 --browser chrome --profile 666` 指定 Siting666。资料编号与网站账号相互独立。
+默认顺序为当前内置浏览器 > Siting999 > Siting666 / Siting9909 / 无痕。末级按任务选择，换浏览器、换身份或开无痕须有明确授权。用 `siti auth plan google 666 --browser chrome --profile 666` 指定 Siting666。资料编号与网站账号相互独立。

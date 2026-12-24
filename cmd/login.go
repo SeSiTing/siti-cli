@@ -112,8 +112,8 @@ func init() {
 		}
 		if c.Flags().Changed("profile") {
 			profile, _ := c.Flags().GetString("profile")
-			if b != "chrome" || (profile != "999" && profile != "666") {
-				return errors.New("--profile 仅支持 chrome 的 999 或 666")
+			if b != "chrome" || (profile != "999" && profile != "666" && profile != "9909") {
+				return errors.New("--profile 仅支持 chrome 的 999、666 或 9909")
 			}
 			p.Profile = profile
 		}
@@ -129,7 +129,7 @@ func init() {
 		fmt.Fprintf(c.OutOrStdout(), "%s %s · %s %s · %s · review=%t\n", p.Browser, p.Origin, p.Hint, p.Role, p.Source, p.Review)
 		return nil
 	}}
-	c.Flags().String("profile", "", "Chrome 资料 999（默认）或 666")
+	c.Flags().String("profile", "", "Chrome 资料 999（默认）、666 或 9909")
 	c.Flags().String("browser", "iab", "默认复用当前客户端内置浏览器（iab，如 Codex 右侧）；显式指定 chrome 才使用外部浏览器")
 	c.Flags().String("role", "", "黑湖角色别名")
 	addJSON(c)
