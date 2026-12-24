@@ -369,7 +369,7 @@ MIT License — 见 [LICENSE](LICENSE)。
 
 ## 浏览器登录与密码检查
 
-用 `siti skills install --name siti-login --dir ~/.codex/skills` 安装入口。用 `siti auth plan google 666 --browser chrome --json` 或 `siti auth plan v3 feat 001 --role QA` 生成计划。默认 iab。CLI 不接管浏览器，Skill 在客户端核对会话、域名与登录结果。Apple 来源依赖原生填充，遇到不支持的客户端需人工交接。黑湖需要另装 blacklake-login 及核验表。
+用 `siti skills install --name siti-login --dir ~/.codex/skills` 安装入口。用 `siti auth plan google 666 --browser chrome --json` 或 `siti auth plan v3 feat 001 --role QA` 生成计划。页面测试和登录默认优先复用当前客户端的内置浏览器（如 Codex 右侧浏览器）。内置不可用或身份冲突时先说明，未经用户指定不切换到外部浏览器。CLI 不接管浏览器，Skill 在客户端核对会话、域名与登录结果。Apple 来源依赖原生填充，遇到不支持的客户端需人工交接。黑湖需要另装 blacklake-login 及核验表。
 
 macOS 打开已解锁的中文密码 App，选择全部并清空搜索。运行 `siti passwords audit --html ~/password-review.html`，需要 Swift 和辅助功能权限，扫描期间勿切换条目。报告只显示允许的标题格式，未识别警告不代表安全。快照编号仅限当次有效。重复按单网站与用户名匹配，多站点需另核。报告不覆盖已有文件，不修改密码库。
 

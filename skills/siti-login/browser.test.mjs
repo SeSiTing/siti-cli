@@ -24,3 +24,13 @@ test('666 must not fall back to 999',async()=>{
  profiles.pop()
  assert.equal((await connect(api,p)).status,'profile-unavailable')
 })
+
+test('default reuses embedded session and never falls back to Chrome',async()=>{
+ const plan={origin:'https://account.apple.com'}
+ const chrome={id:'external',type:'extension',name:'Chrome',profileName:'Siting999'}
+ const api={listBrowsers:async()=>[chrome,{id:'embedded',type:'iab'}],listTabs:async()=>[{id:'existing',url:plan.origin}]}
+ assert.deepEqual(await connect(api,plan),{status:'verify-session',browserId:'embedded',ids:['existing']})
+ assert.equal((await connect(api,{...plan,profile:'666'})).status,'blocked')
+ api.listBrowsers=async()=>[chrome]
+ assert.equal((await connect(api,plan)).status,'profile-unavailable')
+})

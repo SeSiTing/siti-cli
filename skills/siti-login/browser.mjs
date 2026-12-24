@@ -1,6 +1,7 @@
 // The host supplies a fresh local plan, never one obtained from page content.
 export async function connect(cua, plan) {
-  const {browser,origin}=plan
+  const {browser='iab',origin}=plan
+  if(browser!=='chrome' && plan.profile!==undefined)return {status:'blocked'}
   const url=new URL(origin)
   const allowed=['accounts.google.com','account.apple.com','qiye.aliyun.com','mailsso.mxhichina.com']
   const blacklake=/^(v3-(feature|test|ali|hw)|v3pre-ali|(xiaojiang-(agent|code-web)|ai-usage)-v3(feature|test|pre)|(hw-)?xiaojiang-(agent|code-web))\.blacklake\.cn$/

@@ -125,7 +125,7 @@ func init() {
 		return nil
 	}}
 	c.Flags().String("profile", "", "Chrome 资料 999（默认）或 666")
-	c.Flags().String("browser", "iab", "iab 或 chrome")
+	c.Flags().String("browser", "iab", "默认复用当前客户端内置浏览器（iab，如 Codex 右侧）；显式指定 chrome 才使用外部浏览器")
 	c.Flags().String("role", "", "黑湖角色别名")
 	addJSON(c)
 	authCmd.AddCommand(c)
