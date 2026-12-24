@@ -365,7 +365,7 @@ MIT License — 见 [LICENSE](LICENSE)。
 
 来源可选 apple、accounts、disabled。CLI 不读取密码。支持联动的本机 blacklake-login 进程设置 `SITI_AUTH_BIN` 为可信 siti 可执行文件绝对路径后才会使用该规则。apple 停在系统自动填充交接，accounts 由 Skill 按原配置再次校验身份。候选不代表已登录。生产新登录、恢复和换票仍逐次审批。
 
-可选的 `~/.siti/auth/apple-targets.json` 是非生产 Apple 映射数组，每项包含 env（feat 或 test）、tenant、role 和 Skill 的 identity 标识。相同目标按身份核对后合并，仅有映射的目标保持未核验。显式 profiles.json 白名单优先。映射文件仅限本机用户读取。
+可选的 `~/.siti/auth/apple-targets.json` 是非生产 Apple 映射数组，每项包含 env（feat 或 test）、tenant、role 和 Skill 的 identity 标识。先按任务核对环境、工厂、账号和角色，匹配才复用。身份冲突或需求不明时让用户选择复用、换账号、换浏览器或无痕打开，未经同意不覆盖会话。黑湖登录失效优先用 blacklake-login 本地脚本，只有已核验的非生产映射且本地目标缺失或客户端不支持脚本时才用 Apple 原生填充兜底。显式来源限制优先。身份变化、登录失败、MFA 和审批不能触发换源重试。相同目标按身份核对后合并，仅有映射的目标保持未核验。显式 profiles.json 白名单优先。映射文件仅限本机用户读取。
 
 ## 浏览器登录与密码检查
 

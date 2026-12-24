@@ -34,3 +34,10 @@ test('default reuses embedded session and never falls back to Chrome',async()=>{
  api.listBrowsers=async()=>[chrome]
  assert.equal((await connect(api,plan)).status,'profile-unavailable')
 })
+
+test('Apple backup only before submission on an eligible target',async()=>{
+ const plan={source:'accounts',fallback:'apple',hint:'V3 feat 001',origin:'https://v3-feature.blacklake.cn',reviewRequired:false}
+ const tab={url:async()=>plan.origin+'/login',playwright:{evaluate:async()=>'001',locator:()=>({isVisible:async()=>true})}}
+ for(const reason of [undefined,'login-failed','captcha','account-not-matched'])assert.equal(await prepare(tab,plan,'001',reason),'blocked')
+ assert.equal(await prepare(tab,plan,'001','script-unsupported'),'apple-autofill-required')
+})

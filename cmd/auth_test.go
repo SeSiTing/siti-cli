@@ -48,7 +48,7 @@ func TestAuthIndex(t *testing.T) {
 	target := strings.Replace(row, "TEST", "test", 1)
 	write(appleFile, "["+target+","+strings.Replace(target, "001", "002", 1)+"]")
 	mapped, err := authIndex(home, "v3")
-	if err != nil || len(mapped) != 5 || mapped[0].Source != "apple" || mapped[4].Status != "unverified" {
+	if err != nil || len(mapped) != 5 || mapped[0].Source != "accounts" || mapped[0].Fallback != "apple" || mapped[4].Fallback != "" || mapped[4].Status != "unverified" {
 		t.Fatal("apple merge")
 	}
 	if _, err := selectAuth(mapped, "test", "002", "QA"); err == nil {
@@ -66,7 +66,7 @@ func TestAuthIndex(t *testing.T) {
 	write(path, "["+entry+"]")
 	rows, err = authIndex(home, "usage")
 	v, e := selectAuth(rows, "test", "001", "")
-	if err != nil || e != nil || v.Source != "apple" || rows[1].Status != "blocked" {
+	if err != nil || e != nil || v.Source != "apple" || v.Fallback != "" || rows[1].Status != "blocked" {
 		t.Fatal("source isolation")
 	}
 	for _, data := range []string{"[]", "[", "[" + entry + "," + entry + "]", strings.Replace("["+entry+"]", "001", "002", 1)} {

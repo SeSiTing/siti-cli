@@ -27,12 +27,14 @@ export async function connect(cua, plan) {
 }
 
 // Only prefill a non-secret factory code on a verified non-production V3 form.
-export async function prepare(tab,plan,tenant) {
+export async function prepare(tab,plan,tenant,reason) {
   const hosts={feat:'v3-feature',test:'v3-test',pre:'v3pre-ali'}
   const env=plan.hint.split(' ')[1]
   if(!Object.hasOwn(hosts,env)||typeof tenant!=='string'||!/^\d+$/.test(tenant)||
      plan.hint!=='V3 '+env+' '+tenant||plan.origin!=='https://'+hosts[env]+'.blacklake.cn'||
-     plan.reviewRequired!==false||plan.source!=='apple')return 'blocked'
+     plan.reviewRequired!==false||(plan.source!=='apple'&&
+      !(plan.source==='accounts'&&plan.fallback==='apple'&&['feat','test'].includes(env)&&
+        ['apple-autofill-required','script-unsupported'].includes(reason))))return 'blocked'
   const initial=new URL(await tab.url())
   if(initial.origin!==plan.origin||initial.pathname!=='/login'||initial.username||initial.password)return 'verify-page'
   const field=tab.playwright.locator('#basic_code')

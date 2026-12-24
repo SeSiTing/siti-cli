@@ -26,9 +26,10 @@ type authBinding struct {
 }
 type authCandidate struct {
 	authBinding
-	Product string `json:"product"`
-	Review  bool   `json:"reviewRequired"`
-	Status  string `json:"status"`
+	Product  string `json:"product"`
+	Fallback string `json:"fallback,omitempty"`
+	Review   bool   `json:"reviewRequired"`
+	Status   string `json:"status"`
 }
 type authLedger struct {
 	CheckedAt string
@@ -113,7 +114,7 @@ func authIndex(home, product string) ([]authCandidate, error) {
 			if id != p.Identity {
 				return nil, invalidIndex
 			}
-			src = "apple"
+			// Identity match authorizes fallback only, never overrides accounts.
 		}
 		if len(overrides) > 0 {
 			src = overrides[s]
@@ -133,7 +134,11 @@ func authIndex(home, product string) ([]authCandidate, error) {
 		case p.Result[key] != "通过":
 			status = "unverified"
 		}
-		out = append(out, authCandidate{authBinding{s, src}, product, prod, status})
+		fallback := ""
+		if _, mapped := apple[s]; mapped && len(overrides) == 0 && status == "candidate" && !prod {
+			fallback = "apple"
+		}
+		out = append(out, authCandidate{authBinding{s, src}, product, fallback, prod, status})
 	}
 	for _, v := range targets {
 		s := v.authScope
@@ -145,7 +150,7 @@ func authIndex(home, product string) ([]authCandidate, error) {
 		if len(overrides) > 0 && overrides[s] != "apple" {
 			src, status = "disabled", "blocked"
 		}
-		out = append(out, authCandidate{authBinding{s, src}, product, false, status})
+		out = append(out, authCandidate{authBinding{s, src}, product, "", false, status})
 	}
 	for s := range overrides {
 		if !seen[s] {

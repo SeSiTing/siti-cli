@@ -9,13 +9,14 @@ import (
 )
 
 type loginPlan struct {
-	Profile string `json:"profile,omitempty"`
-	Browser string `json:"browser"`
-	Origin  string `json:"origin"`
-	Hint    string `json:"hint"`
-	Source  string `json:"source"`
-	Review  bool   `json:"reviewRequired"`
-	Role    string `json:"role,omitempty"`
+	Profile  string `json:"profile,omitempty"`
+	Browser  string `json:"browser"`
+	Origin   string `json:"origin"`
+	Hint     string `json:"hint"`
+	Source   string `json:"source"`
+	Fallback string `json:"fallback,omitempty"`
+	Review   bool   `json:"reviewRequired"`
+	Role     string `json:"role,omitempty"`
 }
 
 func planLogin(home, browser string, args []string, role string) (loginPlan, error) {
@@ -91,6 +92,7 @@ func planLogin(home, browser string, args []string, role string) (loginPlan, err
 	}
 	p.Origin = "https://" + host + ".blacklake.cn"
 	p.Source = v.Source
+	p.Fallback = v.Fallback
 	p.Review = v.Review
 	p.Role = v.Role
 	p.Hint = "V3 " + env + " " + tenant
@@ -120,6 +122,9 @@ func init() {
 		}
 		if p.Profile != "" {
 			b += "(" + p.Profile + ")"
+		}
+		if p.Fallback != "" {
+			p.Source += " → " + p.Fallback
 		}
 		fmt.Fprintf(c.OutOrStdout(), "%s %s · %s %s · %s · review=%t\n", p.Browser, p.Origin, p.Hint, p.Role, p.Source, p.Review)
 		return nil
