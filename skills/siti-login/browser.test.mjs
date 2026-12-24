@@ -42,7 +42,7 @@ test('Apple backup only before submission on an eligible target',async()=>{
  assert.equal(await prepare(tab,plan,'001','script-unsupported'),'apple-autofill-required')
 })
 
-import {session} from './browser.mjs'
+import {session,currentFactory} from './browser.mjs'
 test('verified routing, conflicts, disconnected and duplicate profiles',async()=>{
  const origin='https://v3-feature.blacklake.cn'
  const request={action:'login',product:'v3',target:'666',tenant:'001',plan:{origin,browser:'chrome',profile:'666',role:'QA',reviewRequired:false,hint:'V3 feat 001',source:'accounts'}}
@@ -54,10 +54,10 @@ test('verified routing, conflicts, disconnected and duplicate profiles',async()=
  const skill={login:async(t,s)=>{assert.equal(s.tenant,'001');count++;return 'captcha'}}
  const run=()=>session(runtime,request,skill)
  assert.equal((await run()).result,'captcha')
- state={status:'session-visible',account:'fixture',candidates:[{tenant:'002',role:'QA'}]}
+ state={status:'session-visible',account:'fixture',tenant:'001',candidates:[{tenant:'002',role:'QA'}]}
  assert.equal((await run()).status,'identity-conflict')
  state.candidates=[{tenant:'001',role:'QA'}]
- assert.equal((await run()).status,'account-matched')
+ assert.equal((await run()).status,'identity-matched')
  assert.equal((await session(runtime,{action:'status',target:'666'})).pages[0].account,'fixture')
  request.plan.reviewRequired=true
  assert.equal((await run()).status,'production-review-required')
@@ -67,4 +67,13 @@ test('verified routing, conflicts, disconnected and duplicate profiles',async()=
  list=[]
  assert.equal((await run()).status,'profile-unavailable')
  assert.equal(count,1)
+})
+
+test('current factory requires exactly one account and one matching code',()=>{
+ const card='黑湖智造\n工厂号： 001\n账号： qa\n集团工厂'
+ assert.equal(currentFactory(card,'qa'),'001')
+ assert.equal(currentFactory(card,'admin'),undefined)
+ assert.equal(currentFactory(card+'\n工厂号：002\n账号：qa','qa'),undefined)
+ assert.equal(currentFactory('工厂号：001','qa'),undefined)
+ assert.equal(currentFactory('工厂号：001\n账号：qa\n账号：admin','qa'),undefined)
 })

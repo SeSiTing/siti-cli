@@ -58,6 +58,14 @@ function v3Env(origin){
   return host?v3Hosts[host]:undefined
 }
 
+// Read only the current card. Other cards in this dialog are switch targets.
+export function currentFactory(card,account){
+  if(!account||!card)return
+  const codes=[...card.matchAll(/^\s*工厂号\s*[:：]\s*(\d+)\s*$/gm)]
+  const users=[...card.matchAll(/^\s*账号\s*[:：]\s*(\S+)\s*$/gm)]
+  if(codes.length===1&&users.length===1&&users[0][1]===account)return codes[0][1]
+}
+
 async function inspectPage(tab,origin,profiles){
   const u=new URL(await tab.url())
   if(u.origin!==origin)return {status:'redirected'}
@@ -67,10 +75,9 @@ async function inspectPage(tab,origin,profiles){
     if(document.querySelector('#basic_password,#password'))return {status:'login-page'}
     const label=location.pathname==='/setting/user'?document.querySelector('label[title="账号"]'):null
     const account=label?.parentElement?.nextElementSibling?.innerText?.trim()
-    const factory=text.match(/工厂号\s*[:：]\s*(\d+)/)?.[1]
     const name=document.querySelector('.ant-avatar.ant-dropdown-trigger')?.nextElementSibling?.innerText?.trim()
     if(!name&&!account)return {status:'unverified'}
-    return {status:'session-visible',display:name?.slice(0,40),account:account!=='-'&&/^[a-zA-Z0-9_.-]{1,40}$/.test(account)?account:undefined,tenant:factory}
+    return {status:'session-visible',display:name?.slice(0,40),account:account!=='-'&&/^[a-zA-Z0-9_.-]{1,40}$/.test(account)?account:undefined}
   })
   if(await tab.url()!==u.href)return {status:'page-changed'}
   if(summary.account&&profiles){
@@ -104,6 +111,23 @@ export async function session(runtime,request,loginSkill,profiles){
         await detail.playwright.locator('div:has(> label[title="账号"]) + div').filter({hasText:/[A-Za-z0-9_]/}).waitFor({state:'visible',timeoutMs:5500}).catch(()=>{})
         const actual=await inspectPage(detail,origin,profiles)
         if(actual.display!==page.display||actual.status!=='session-visible')return {status:'verify-identity'}
+        if(!actual.account||(page.account&&actual.account!==page.account))return {status:'verify-identity'}
+        const url=await detail.url()
+        if(url!==origin+'/setting/user')return {status:'verify-identity'}
+        const pw=detail.playwright
+        await pw.locator('.ant-avatar.ant-dropdown-trigger').click({timeoutMs:2500})
+        if(await detail.url()!==url)return {status:'page-changed'}
+        await pw.getByText('切换账号',{exact:true}).click({timeoutMs:2500})
+        const title=pw.getByText('当前账号',{exact:true})
+        await title.waitFor({state:'visible',timeoutMs:3500})
+        const card=await title.evaluate(e=>e.closest('.ant-modal-confirm-content')?
+          e.nextElementSibling?.innerText:undefined)
+        if(await detail.url()!==url)return {status:'page-changed'}
+        const code=currentFactory(card,actual.account)
+        if(!code)return {...actual,status:'verify-identity'}
+        actual.tenant=code
+        actual.evidence='current-account'
+        actual.candidates=actual.candidates?.filter(c=>c.tenant===code)
         return actual
       }finally{await detail.close()}
     }
@@ -117,9 +141,15 @@ export async function session(runtime,request,loginSkill,profiles){
       }
       for(const env of new Set(pages.map(p=>p.env))){
         const group=pages.filter(p=>p.env===env)
-        if(['ali','hw'].includes(env)||group.some(p=>p.account||p.status!=='session-visible'||p.display!==group[0].display))continue
+        if(['ali','hw'].includes(env)||group.some(p=>p.status!=='session-visible'||p.display!==group[0].display))continue
         const origin=tabs.map(originOf).find(o=>v3Env(o)===env)
-        try{Object.assign(group[0],await accountPage(origin,group[0]))}catch{group[0].status='verify-identity'}
+        try{
+          const actual=await accountPage(origin,group[0])
+          for(const p of group){
+            if(p.account&&actual.account!==p.account)p.status='verify-identity'
+            else Object.assign(p,actual)
+          }
+        }catch{for(const p of group)p.status='verify-identity'}
       }
       return {target,status:pages.length?'observed':'no-v3-tab',pages}
     }
@@ -138,12 +168,12 @@ export async function session(runtime,request,loginSkill,profiles){
       const candidates=page.candidates
       if((page.tenant&&page.tenant!==tenant)||(candidates?.length&&!candidates.some(c=>c.tenant===tenant&&c.role===role)))
         return {target,env,...page,status:'identity-conflict'}
-      return {target,env,...page,status:candidates?.length===1?'account-matched':'verify-identity'}
+      return {target,env,...page,status:page.tenant===tenant&&candidates?.length===1?'identity-matched':'verify-identity'}
     }
     if(existing.length>1){
       const pages=await Promise.all(existing.map(async t=>inspectPage(await bind(t),origin,profiles)))
       const personal=pages.find(p=>p.account)
-      if(personal&&pages.every(p=>p.status==='session-visible'&&p.display===personal.display&&(!p.account||p.account===personal.account)&&(!p.tenant||p.tenant===tenant)))return verify(personal)
+      if(personal&&pages.every(p=>p.status==='session-visible'&&p.display===personal.display&&(!p.account||p.account===personal.account)&&(!p.tenant||p.tenant===tenant)))return verify(await accountPage(origin,personal))
       return {status:'choose-tab',count:existing.length}
     }
     const tab=existing.length?await bind(existing[0]):await browser.tabs.new()
@@ -153,7 +183,7 @@ export async function session(runtime,request,loginSkill,profiles){
       return inspectPage(t,origin,profiles)
     }
     const review=async page=>{
-      if(product!=='v3'||page.status!=='session-visible'||page.account)return verify(page)
+      if(product!=='v3'||page.status!=='session-visible'||page.tenant)return verify(page)
       const actual=await accountPage(origin,page)
       return verify(actual)
     }
