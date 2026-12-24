@@ -9,6 +9,7 @@ import (
 )
 
 type loginPlan struct {
+	Profile string `json:"profile,omitempty"`
 	Browser string `json:"browser"`
 	Origin  string `json:"origin"`
 	Hint    string `json:"hint"`
@@ -24,6 +25,9 @@ func planLogin(home, browser string, args []string, role string) (loginPlan, err
 		return p, bad
 	}
 	p.Browser = browser
+	if browser == "chrome" {
+		p.Profile = "999"
+	}
 	if len(args) == 2 && role == "" {
 		service, alias := args[0], args[1]
 		switch service {
@@ -104,12 +108,23 @@ func init() {
 		if e != nil {
 			return e
 		}
+		if c.Flags().Changed("profile") {
+			profile, _ := c.Flags().GetString("profile")
+			if b != "chrome" || (profile != "999" && profile != "666") {
+				return errors.New("--profile 仅支持 chrome 的 999 或 666")
+			}
+			p.Profile = profile
+		}
 		if wantsJSON(c) {
 			return writeJSON(c, p)
+		}
+		if p.Profile != "" {
+			b += "(" + p.Profile + ")"
 		}
 		fmt.Fprintf(c.OutOrStdout(), "%s %s · %s %s · %s · review=%t\n", p.Browser, p.Origin, p.Hint, p.Role, p.Source, p.Review)
 		return nil
 	}}
+	c.Flags().String("profile", "", "Chrome 资料 999（默认）或 666")
 	c.Flags().String("browser", "iab", "iab 或 chrome")
 	c.Flags().String("role", "", "黑湖角色别名")
 	addJSON(c)

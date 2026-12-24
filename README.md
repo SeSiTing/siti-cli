@@ -374,3 +374,5 @@ MIT License — 见 [LICENSE](LICENSE)。
 macOS 打开已解锁的中文密码 App，选择全部并清空搜索。运行 `siti passwords audit --html ~/password-review.html`，需要 Swift 和辅助功能权限，扫描期间勿切换条目。报告只显示允许的标题格式，未识别警告不代表安全。快照编号仅限当次有效。重复按单网站与用户名匹配，多站点需另核。报告不覆盖已有文件，不修改密码库。
 
 用 `siti passwords title apple 666 --region 美区` 预览短标题。登录适配器可用 `node --test skills/siti-login/browser.test.mjs` 离线验证。
+
+Chrome 登录默认复用 Siting999。用 `siti auth plan google 666 --browser chrome --profile 666` 指定 Siting666。资料编号与网站账号相互独立。

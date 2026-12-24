@@ -7,14 +7,21 @@ export async function connect(cua, plan) {
   if (!['iab','chrome'].includes(browser)||url.protocol!=='https:'||url.origin!==origin||
       (!allowed.includes(url.hostname)&&!blacklake.test(url.hostname))) return {status:'blocked'}
   try {
-    const tabs=await cua.listTabs({browser,emit:false})
+    const profile=plan.profile??'999'
+    if(browser==='chrome'&&!['999','666'].includes(profile))return {status:'blocked'}
+    const matches=(await cua.listBrowsers({emit:false})).filter(b=>browser==='iab'
+      ? b.type==='iab'
+      : b.type==='extension'&&b.name==='Chrome'&&b.profileName==='Siting'+profile)
+    if(matches.length!==1)return {status:'profile-unavailable'}
+    const browserId=matches[0].id
+    const tabs=await cua.listTabs({browser:browserId,emit:false})
     const existing=tabs.filter(t=>{
       try{return new URL(t.url).origin===origin}catch{return false}
     })
-    if(existing.length)return {status:'verify-session',ids:existing.map(t=>t.id)}
+    if(existing.length)return {status:'verify-session',browserId,ids:existing.map(t=>t.id)}
     if(plan.reviewRequired)return {status:'production-review-required'}
-    const tab=await cua.createBrowserTab(browser,origin,browser==='iab'?{visible:true}:{sessionName:'🔐 登录核验'})
-    return {status:'verify-page',id:tab.id}
+    const tab=await cua.createBrowserTab(browserId,origin,browser==='iab'?{visible:true}:{sessionName:'🔐 登录核验'})
+    return {status:'verify-page',browserId,id:tab.id}
   } catch {return {status:'browser-unavailable'}}
 }
 

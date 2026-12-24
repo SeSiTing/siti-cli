@@ -18,3 +18,5 @@ Agent 发起的子 Shell 无法修改用户正在使用的终端。单次操作�
 黑湖登录先用 `siti auth doctor v3 --json` 查看汇总，再用 `siti auth resolve <product> <env> <tenant> --role <alias> --json` 定位候选。仅将目标交给 blacklake-login。不得读取或输出密码，候选不能代替生产审批、身份验证和业务页复验。
 
 浏览器登录使用 siti-login，先运行 siti auth plan --help。密码盘点使用 siti passwords audit --html 新文件，仅生成本机报告。不要将原始密码、账号或报告提交仓库。
+
+先由 siti-login 核对浏览器资料，再用 blacklake-login 核对业务身份。指定 Chrome 时默认 999，--profile 666 使用独立资料。不得静默换号或新开无痕。
