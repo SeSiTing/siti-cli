@@ -22,6 +22,16 @@ func TestAuthIndex(t *testing.T) {
 	row := `{"env":"TEST","tenant":"001","role":"QA","identity":"0123456789abcdef01234567","license":{},"result":{"v3":"通过","code":"通过"},"factory":"执行SOP","note":"hidden-note"}`
 	ledger := ".codex/skills/blacklake-login/references/account-status.json"
 	write(ledger, `{"checkedAt":"sample","profiles":[`+row+","+strings.Replace(row, "QA", "OPS", 1)+","+strings.Replace(row, "TEST", "PROD_ALI", 1)+","+strings.Replace(row, `"TEST"`, `"FEATURE","hold":"paused"`, 1)+`]}`)
+	if _, e := pickTarget(home, "v3", "00", "test", "", false); e == nil {
+		t.Fatal("ambiguous")
+	}
+	hit, e := pickTarget(home, "v3", "sop", "test", "qa", false)
+	if e != nil || hit.Tenant != "001" || hit.Role != "QA" {
+		t.Fatal(hit, e)
+	}
+	if _, e := pickTarget(home, "v3", "001", "feat", "QA", false); e == nil {
+		t.Fatal("blocked")
+	}
 	rows, err := authIndex(home, "v3")
 	if err != nil || len(rows) != 4 {
 		t.Fatal(err)

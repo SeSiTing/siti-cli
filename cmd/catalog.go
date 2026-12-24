@@ -31,6 +31,10 @@ func effects(name string) []string {
 	switch name {
 	case "passwords title", "auth plan", "auth list", "auth doctor", "auth search", "auth resolve", "commands", "schema", "ai list", "ai doctor", "ai current", "ai credential status", "ai recommend", "ai history", "net list", "net diff", "net status", "tunnel list", "tools doctor", "tools which", "port list", "port who", "port watch", "skills list", "skills read", "config check", "profile list", "profile current", "profile diff", "statusline":
 		return []string{"read"}
+	case "auth login":
+		return []string{"local_execution", "remote_execution", "local_write"}
+	case "auth status", "auth browsers":
+		return []string{"local_probe", "local_execution"}
 	case "ai test", "ai health":
 		return []string{"network_read", "remote_execution"}
 	case "version", "doctor":
@@ -80,8 +84,8 @@ func commandCatalog() []commandInfo {
 				name := strings.TrimPrefix(child.CommandPath(), "siti ")
 				child.InitDefaultHelpFlag()
 				d := commandInfo{Schema: "1", Name: name, Usage: child.UseLine(), Description: child.Short, Effects: effects(name), Output: "text", Flags: []string{}, Options: map[string]string{}}
-				d.Interactive = slices.Contains([]string{"ai switch", "port kill", "logs clean", "config edit", "upgrade", "brew up", "net apply", "net reset", "tunnel up", "profile apply", "run"}, name)
-				d.RequiresAuth = slices.Contains([]string{"ai switch", "ai credential import", "ai credential remove", "ai credential status", "ai test", "ai health", "ai rollback", "profile apply", "net apply", "net reset", "tunnel up"}, name)
+				d.Interactive = slices.Contains([]string{"auth login", "auth status", "auth browsers", "ai switch", "port kill", "logs clean", "config edit", "upgrade", "brew up", "net apply", "net reset", "tunnel up", "profile apply", "run"}, name)
+				d.RequiresAuth = slices.Contains([]string{"auth login", "auth status", "ai switch", "ai credential import", "ai credential remove", "ai credential status", "ai test", "ai health", "ai rollback", "profile apply", "net apply", "net reset", "tunnel up"}, name)
 				d.Idempotent = !slices.Contains(d.Effects, "destructive") && !slices.Contains(d.Effects, "remote_execution") && !slices.Contains(d.Effects, "local_execution") && !slices.Contains(d.Effects, "local_write") && !slices.Contains(d.Effects, "system_write")
 				child.Flags().VisitAll(func(f *pflag.Flag) {
 					if f.Hidden || f.Name == "help" {

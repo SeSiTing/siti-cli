@@ -41,3 +41,30 @@ test('Apple backup only before submission on an eligible target',async()=>{
  for(const reason of [undefined,'login-failed','captcha','account-not-matched'])assert.equal(await prepare(tab,plan,'001',reason),'blocked')
  assert.equal(await prepare(tab,plan,'001','script-unsupported'),'apple-autofill-required')
 })
+
+import {session} from './browser.mjs'
+test('verified routing, conflicts, disconnected and duplicate profiles',async()=>{
+ const origin='https://v3-feature.blacklake.cn'
+ const request={action:'login',product:'v3',target:'666',tenant:'001',plan:{origin,browser:'chrome',profile:'666',role:'QA',reviewRequired:false,hint:'V3 feat 001',source:'accounts'}}
+ let count=0, state={status:'login-page'}
+ const tab={url:async()=>origin+'/login',playwright:{locator:()=>({first:()=>({waitFor:async()=>{}})}),evaluate:async()=>state}}
+ const client={name:'Chrome',type:'extension',profileName:'Siting666',id:'6'}
+ let list=[client]
+ const runtime={browsers:{list:async()=>list,get:async()=>({nameSession:async()=>{},user:{openTabs:async()=>[{url:origin}],claimTab:async()=>tab}})}}
+ const skill={login:async(t,s)=>{assert.equal(s.tenant,'001');count++;return 'captcha'}}
+ const run=()=>session(runtime,request,skill)
+ assert.equal((await run()).result,'captcha')
+ state={status:'session-visible',account:'fixture',candidates:[{tenant:'002',role:'QA'}]}
+ assert.equal((await run()).status,'identity-conflict')
+ state.candidates=[{tenant:'001',role:'QA'}]
+ assert.equal((await run()).status,'account-matched')
+ assert.equal((await session(runtime,{action:'status',target:'666'})).pages[0].account,'fixture')
+ request.plan.reviewRequired=true
+ assert.equal((await run()).status,'production-review-required')
+ list=[client,client]
+ assert.equal((await run()).status,'profile-unavailable')
+ assert.equal((await session(runtime,{action:'browsers'}))[2].connection,'ambiguous')
+ list=[]
+ assert.equal((await run()).status,'profile-unavailable')
+ assert.equal(count,1)
+})

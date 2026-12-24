@@ -222,3 +222,5 @@ func init() { rootCmd.AddCommand(fooCmd) }
 ## 需要单独验证的操作
 
 - Wi-Fi 系统写入、付费推理、真实发布与真实软件升级需要单独的受控验证。常规测试避免修改开发机和外部服务。
+
+浏览器联调使用 `siti auth browsers --json` 和 siti-login 的 session。测试用模拟浏览器验证冲突和生产拦截，真实会话须核对目标身份。

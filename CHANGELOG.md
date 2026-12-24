@@ -5,6 +5,10 @@
 
 ---
 
+## 2026-12-24 — v2.0.56
+
+- 新增 auth login 交互选厂、最近选择、auth status 会话核对和 auth browsers 连接诊断。
+
 ## 2026-12-24 — v2.0.55
 
 - 新增 auth search，支持工厂号前缀和工厂名搜索。

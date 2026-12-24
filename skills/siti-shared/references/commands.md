@@ -19,11 +19,14 @@
 | `ai switch` | 切换 AI 服务商 | shell_write, local_write |
 | `ai test` | 匿名 HEAD 检查当前 Claude 端点，--live 才验证模型 | network_read, remote_execution |
 | `ai usage` | 调用已安装的 ccusage 离线统计本地用量与估算费用 | read, local_execution |
+| `auth browsers` | 检查 Chrome 扩展安装情况，生成 Skill 实时连接诊断请求 | local_probe, local_execution |
 | `auth doctor` | 检查登录索引并汇总候选状态 | read |
 | `auth list` | 列出登录目标及候选状态 | read |
+| `auth login` | 选厂并交给 siti-login 复用会话或登录 | local_execution, remote_execution, local_write |
 | `auth plan` | 生成浏览器登录计划，不访问网站 | read |
 | `auth resolve` | 匹配唯一登录候选，不读取凭据 | read |
 | `auth search` | 按工厂号前缀或名称查找已核验登录候选 | read |
+| `auth status` | 通过 siti-login 检查当前浏览器的黑湖会话 | local_probe, local_execution |
 | `brew up` | Homebrew 更新、升级、验证，可选清理 | network_read, local_execution, local_write, destructive |
 | `commands` | 离线列出命令和可能影响 | read |
 | `config check` | 离线校验 YAML、场景引用与环境变量冲突 | read |
