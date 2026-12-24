@@ -19,6 +19,10 @@
 | `ai switch` | 切换 AI 服务商 | shell_write, local_write |
 | `ai test` | 匿名 HEAD 检查当前 Claude 端点，--live 才验证模型 | network_read, remote_execution |
 | `ai usage` | 调用已安装的 ccusage 离线统计本地用量与估算费用 | read, local_execution |
+| `auth doctor` | 检查登录索引并汇总候选状态 | read |
+| `auth list` | 列出登录目标及候选状态 | read |
+| `auth plan` | 生成浏览器登录计划，不访问网站 | read |
+| `auth resolve` | 匹配唯一登录候选，不读取凭据 | read |
 | `brew up` | Homebrew 更新、升级、验证，可选清理 | network_read, local_execution, local_write, destructive |
 | `commands` | 离线列出命令和可能影响 | read |
 | `config check` | 离线校验 YAML、场景引用与环境变量冲突 | read |
@@ -34,6 +38,8 @@
 | `net list` | 列出可用的 network profile | read |
 | `net reset` | 强制恢复 DHCP 和自动 DNS | system_write, local_write, network_read |
 | `net status` | 查看当前 siti 管理的网络配置 | read |
+| `passwords audit` | 扫描当前 Apple 密码列表并生成脱敏报告 | local_probe, local_write |
+| `passwords title` | 预览搜索标题，不写入密码库 | read |
 | `port free` | 检查端口是否可绑定 | read, local_probe |
 | `port kill` | 先 TERM 并验证释放，支持 3000,8080 或 8000-8010 | local_execution, destructive |
 | `port list` | 列出 TCP 监听进程和 Git 工作树 | read |

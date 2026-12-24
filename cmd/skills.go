@@ -24,13 +24,15 @@ func init() {
 	}}
 	install := &cobra.Command{Use: "install --dir <directory>", Short: "向指定目录安装轻量入口，保留自定义文件", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		dir, _ := c.Flags().GetString("dir")
-		path, err := skills.Install(dir, flagOn(c, "dry-run"))
+		name, _ := c.Flags().GetString("name")
+		path, err := skills.InstallNamed(dir, name, flagOn(c, "dry-run"))
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(c.OutOrStdout(), path)
 		return nil
 	}}
+	install.Flags().String("name", "siti", "siti 或 siti-login")
 	install.Flags().String("dir", "", "Agent 的 Skill 根目录绝对路径")
 	_ = install.MarkFlagRequired("dir")
 	install.Flags().BoolP("dry-run", "n", false, "只预览入口路径")

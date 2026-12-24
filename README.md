@@ -352,3 +352,25 @@ make verify-release
 - [Issues](https://github.com/SeSiTing/siti-cli/issues) · [Pull Requests](https://github.com/SeSiTing/siti-cli/pulls)
 
 MIT License — 见 [LICENSE](LICENSE)。
+
+## 黑湖登录目标
+
+`siti auth doctor [product] --json` 汇总本机 blacklake-login 核验表，`siti auth list [product]` 查看各目标状态。产品默认 v3，另支持 code、agent、usage。usage 只参考 V3 身份，仍需验证业务页。用 `siti auth resolve v3 test 001 --role QA --json` 选择唯一候选。环境为 feat、test、pre、ali、hw。工厂号按字符串精确匹配。
+
+核验表位于 `~/.codex/skills/blacklake-login/references/account-status.json`。默认沿用 accounts。可在权限 0700 的 `~/.siti/auth` 下创建权限 0600 的 profiles.json，按环境、工厂和角色限定允许的来源。以下仅为示例，启用后未列出的组合全部禁用。
+
+```json
+[{"env":"test","tenant":"001","role":"QA","source":"apple"}]
+```
+
+来源可选 apple、accounts、disabled。CLI 不读取密码。支持联动的本机 blacklake-login 进程设置 `SITI_AUTH_BIN` 为可信 siti 可执行文件绝对路径后才会使用该规则。apple 停在系统自动填充交接，accounts 由 Skill 按原配置再次校验身份。候选不代表已登录。生产新登录、恢复和换票仍逐次审批。
+
+可选的 `~/.siti/auth/apple-targets.json` 是非生产 Apple 映射数组，每项包含 env（feat 或 test）、tenant、role 和 Skill 的 identity 标识。相同目标按身份核对后合并，仅有映射的目标保持未核验。显式 profiles.json 白名单优先。映射文件仅限本机用户读取。
+
+## 浏览器登录与密码检查
+
+用 `siti skills install --name siti-login --dir ~/.codex/skills` 安装入口。用 `siti auth plan google 666 --browser chrome --json` 或 `siti auth plan v3 feat 001 --role QA` 生成计划。默认 iab。CLI 不接管浏览器，Skill 在客户端核对会话、域名与登录结果。Apple 来源依赖原生填充，遇到不支持的客户端需人工交接。黑湖需要另装 blacklake-login 及核验表。
+
+macOS 打开已解锁的中文密码 App，选择全部并清空搜索。运行 `siti passwords audit --html ~/password-review.html`，需要 Swift 和辅助功能权限，扫描期间勿切换条目。报告只显示允许的标题格式，未识别警告不代表安全。快照编号仅限当次有效。重复按单网站与用户名匹配，多站点需另核。报告不覆盖已有文件，不修改密码库。
+
+用 `siti passwords title apple 666 --region 美区` 预览短标题。登录适配器可用 `node --test skills/siti-login/browser.test.mjs` 离线验证。

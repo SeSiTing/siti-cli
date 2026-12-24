@@ -14,3 +14,7 @@ description: 与当前 siti 二进制配套的本地诊断、预览和执行规�
 - `commands` 提供随本版生成的命令与影响列表。
 
 Agent 发起的子 Shell 无法修改用户正在使用的终端。单次操作优先使用 `siti run`。不要代替用户在 Agent 的临时 Shell 中切换后声称用户终端已经生效。
+
+黑湖登录先用 `siti auth doctor v3 --json` 查看汇总，再用 `siti auth resolve <product> <env> <tenant> --role <alias> --json` 定位候选。仅将目标交给 blacklake-login。不得读取或输出密码，候选不能代替生产审批、身份验证和业务页复验。
+
+浏览器登录使用 siti-login，先运行 siti auth plan --help。密码盘点使用 siti passwords audit --html 新文件，仅生成本机报告。不要将原始密码、账号或报告提交仓库。

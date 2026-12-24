@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-//go:embed */SKILL.md */references/*.md
+//go:embed siti-login/browser.mjs */SKILL.md */references/*.md
 var content embed.FS
 
 func List() []string {
@@ -35,12 +35,24 @@ func Read(name, ref string) ([]byte, error) {
 	return content.ReadFile(name + "/" + ref)
 }
 
-func Install(dir string, preview bool) (string, error) {
+func Install(dir string, preview bool) (string, error) { return InstallNamed(dir, "siti", preview) }
+func InstallNamed(dir, name string, preview bool) (string, error) {
+	if name != "siti" && name != "siti-login" {
+		return "", fmt.Errorf("未知入口")
+	}
 	if !filepath.IsAbs(dir) {
 		return "", fmt.Errorf("--dir 需要指定 Agent 的 Skill 根目录绝对路径")
 	}
-	path := filepath.Join(dir, "siti", "SKILL.md")
-	data, err := Read("siti", "")
+	if name == "siti-login" {
+		if _, err := installFile(dir, name, "browser.mjs", preview); err != nil {
+			return "", err
+		}
+	}
+	return installFile(dir, name, "SKILL.md", preview)
+}
+func installFile(dir, name, file string, preview bool) (string, error) {
+	path := filepath.Join(dir, name, file)
+	data, err := content.ReadFile(name + "/" + file)
 	if err != nil {
 		return "", err
 	}

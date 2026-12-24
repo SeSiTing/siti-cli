@@ -29,7 +29,7 @@ type commandInfo struct {
 
 func effects(name string) []string {
 	switch name {
-	case "commands", "schema", "ai list", "ai doctor", "ai current", "ai credential status", "ai recommend", "ai history", "net list", "net diff", "net status", "tunnel list", "tools doctor", "tools which", "port list", "port who", "port watch", "skills list", "skills read", "config check", "profile list", "profile current", "profile diff", "statusline":
+	case "passwords title", "auth plan", "auth list", "auth doctor", "auth resolve", "commands", "schema", "ai list", "ai doctor", "ai current", "ai credential status", "ai recommend", "ai history", "net list", "net diff", "net status", "tunnel list", "tools doctor", "tools which", "port list", "port who", "port watch", "skills list", "skills read", "config check", "profile list", "profile current", "profile diff", "statusline":
 		return []string{"read"}
 	case "ai test", "ai health":
 		return []string{"network_read", "remote_execution"}
@@ -39,6 +39,8 @@ func effects(name string) []string {
 		return []string{"read", "network_read"}
 	case "proxy status", "status", "port next", "port free":
 		return []string{"read", "local_probe"}
+	case "passwords audit":
+		return []string{"local_probe", "local_write"}
 	case "init", "ai setup", "ai credential import", "skills install", "proxy git on", "proxy git off", "config edit":
 		return []string{"local_write"}
 	case "ai credential remove", "logs clean", "tools clean-links":
