@@ -19,12 +19,26 @@ func TestAuthIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	row := `{"env":"TEST","tenant":"001","role":"QA","identity":"0123456789abcdef01234567","license":{},"result":{"v3":"通过","code":"通过"},"note":"hidden-note"}`
+	row := `{"env":"TEST","tenant":"001","role":"QA","identity":"0123456789abcdef01234567","license":{},"result":{"v3":"通过","code":"通过"},"factory":"执行SOP","note":"hidden-note"}`
 	ledger := ".codex/skills/blacklake-login/references/account-status.json"
 	write(ledger, `{"checkedAt":"sample","profiles":[`+row+","+strings.Replace(row, "QA", "OPS", 1)+","+strings.Replace(row, "TEST", "PROD_ALI", 1)+","+strings.Replace(row, `"TEST"`, `"FEATURE","hold":"paused"`, 1)+`]}`)
 	rows, err := authIndex(home, "v3")
 	if err != nil || len(rows) != 4 {
 		t.Fatal(err)
+	}
+	for _, q := range []string{"00", "001", "执行", "sop"} {
+		hits := searchFactories(rows, q, "test")
+		if len(hits) != 2 || hits[0].Tenant != "001" || hits[0].Factory != "执行SOP" {
+			t.Fatal(q)
+		}
+	}
+	for _, q := range []string{"1", " ", "hidden-note"} {
+		if len(searchFactories(rows, q, "")) != 0 {
+			t.Fatal(q)
+		}
+	}
+	if len(searchFactories(rows, "00", "feat")) != 0 || len(searchFactories(rows, "00", "")) != 3 {
+		t.Fatal("scope")
 	}
 	out, _ := json.Marshal(rows)
 	if strings.Contains(string(out), "hidden-note") || strings.Contains(string(out), "0123456789") {

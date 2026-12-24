@@ -29,7 +29,7 @@ type commandInfo struct {
 
 func effects(name string) []string {
 	switch name {
-	case "passwords title", "auth plan", "auth list", "auth doctor", "auth resolve", "commands", "schema", "ai list", "ai doctor", "ai current", "ai credential status", "ai recommend", "ai history", "net list", "net diff", "net status", "tunnel list", "tools doctor", "tools which", "port list", "port who", "port watch", "skills list", "skills read", "config check", "profile list", "profile current", "profile diff", "statusline":
+	case "passwords title", "auth plan", "auth list", "auth doctor", "auth search", "auth resolve", "commands", "schema", "ai list", "ai doctor", "ai current", "ai credential status", "ai recommend", "ai history", "net list", "net diff", "net status", "tunnel list", "tools doctor", "tools which", "port list", "port who", "port watch", "skills list", "skills read", "config check", "profile list", "profile current", "profile diff", "statusline":
 		return []string{"read"}
 	case "ai test", "ai health":
 		return []string{"network_read", "remote_execution"}

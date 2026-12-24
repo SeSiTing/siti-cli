@@ -23,6 +23,7 @@
 | `auth list` | 列出登录目标及候选状态 | read |
 | `auth plan` | 生成浏览器登录计划，不访问网站 | read |
 | `auth resolve` | 匹配唯一登录候选，不读取凭据 | read |
+| `auth search` | 按工厂号前缀或名称查找已核验登录候选 | read |
 | `brew up` | Homebrew 更新、升级、验证，可选清理 | network_read, local_execution, local_write, destructive |
 | `commands` | 离线列出命令和可能影响 | read |
 | `config check` | 离线校验 YAML、场景引用与环境变量冲突 | read |

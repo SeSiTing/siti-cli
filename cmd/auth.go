@@ -25,6 +25,7 @@ type authBinding struct {
 	Source string `json:"source"`
 }
 type authCandidate struct {
+	factory string
 	authBinding
 	Product  string `json:"product"`
 	Fallback string `json:"fallback,omitempty"`
@@ -35,8 +36,8 @@ type authLedger struct {
 	CheckedAt string
 	Profiles  []struct {
 		authScope
-		Identity, Hold  string
-		License, Result map[string]string
+		Factory, Identity, Hold string
+		License, Result         map[string]string
 	}
 }
 
@@ -138,7 +139,7 @@ func authIndex(home, product string) ([]authCandidate, error) {
 		if _, mapped := apple[s]; mapped && len(overrides) == 0 && status == "candidate" && !prod {
 			fallback = "apple"
 		}
-		out = append(out, authCandidate{authBinding{s, src}, product, fallback, prod, status})
+		out = append(out, authCandidate{p.Factory, authBinding{s, src}, product, fallback, prod, status})
 	}
 	for _, v := range targets {
 		s := v.authScope
@@ -150,7 +151,7 @@ func authIndex(home, product string) ([]authCandidate, error) {
 		if len(overrides) > 0 && overrides[s] != "apple" {
 			src, status = "disabled", "blocked"
 		}
-		out = append(out, authCandidate{authBinding{s, src}, product, "", false, status})
+		out = append(out, authCandidate{"", authBinding{s, src}, product, "", false, status})
 	}
 	for s := range overrides {
 		if !seen[s] {
@@ -222,6 +223,7 @@ func runAuth(c *cobra.Command, args []string) error {
 
 func init() {
 	a := authCmd
+	a.AddCommand(factorySearchCommand())
 	list := &cobra.Command{Use: "list [product]", Short: "列出登录目标及候选状态", Args: cobra.MaximumNArgs(1), RunE: runAuth}
 	doctor := &cobra.Command{Use: "doctor [product]", Short: "检查登录索引并汇总候选状态", Args: cobra.MaximumNArgs(1), RunE: runAuth}
 	resolve := &cobra.Command{Use: "resolve <product> <env> <tenant>", Short: "匹配唯一登录候选，不读取凭据", Args: cobra.ExactArgs(3), RunE: runAuth}
