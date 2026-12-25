@@ -26,9 +26,21 @@ func previewTunnel(c *cobra.Command, m *tunnel.Manager, name string, up bool) er
 	if err != nil {
 		return err
 	}
-	p, err := tunnel.ReadProfile(m.ConfigDir, name)
+	p, err := m.CurrentProfile(name)
 	if err != nil {
 		return err
+	}
+	if up {
+		via, err := m.PlanRoute(name, requestedVia(c), p.Target, running)
+		if err != nil {
+			return err
+		}
+		if via != "" && !running {
+			p.Target, _ = tunnel.StudioTarget(via)
+			if p.Target == "" {
+				p.Target = "auto"
+			}
+		}
 	}
 	var ports []int
 	for _, f := range p.Forwards {
@@ -41,10 +53,18 @@ func previewTunnel(c *cobra.Command, m *tunnel.Manager, name string, up bool) er
 	return nil
 }
 
+func requestedVia(c *cobra.Command) string {
+	if !c.Flags().Changed("via") {
+		return ""
+	}
+	v, _ := c.Flags().GetString("via")
+	return v
+}
+
 var tunnelUpCmd = &cobra.Command{
 	Use:   "up <profile>",
-	Short: "后台启动 SSH tunnel",
-	Args:  cobra.ExactArgs(1),
+	Short: "后台启动 SSH tunnel，内置 studio 默认自动选路",
+	Args:  routeArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		manager, err := tunnel.NewManager()
 		if err != nil {
@@ -53,7 +73,7 @@ var tunnelUpCmd = &cobra.Command{
 		if flagOn(cmd, "dry-run") {
 			return previewTunnel(cmd, manager, args[0], true)
 		}
-		result, err := manager.Up(args[0])
+		result, err := manager.UpVia(cmd.Context(), args[0], requestedVia(cmd))
 		if err != nil {
 			return err
 		}
@@ -65,7 +85,7 @@ var tunnelUpCmd = &cobra.Command{
 		} else {
 			fmt.Fprintf(cmd.OutOrStdout(), "✓ 已启动 tunnel %s\n", args[0])
 		}
-		fmt.Fprintln(cmd.OutOrStdout())
+		fmt.Fprintf(cmd.OutOrStdout(), "  SSH 目标: %s\n\n", result.Status.Profile.Target)
 		printTunnelForwards(cmd, result.Status)
 		return nil
 	},
@@ -196,6 +216,7 @@ func terminalHyperlinksEnabled(writer io.Writer) bool {
 }
 
 func init() {
+	viaFlag(tunnelUpCmd)
 	check := &cobra.Command{Use: "check <profile>", Short: "检测 SSH master、本地监听和已配置的 HTTP 服务", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		m, err := tunnel.NewManager()
 		if err != nil {

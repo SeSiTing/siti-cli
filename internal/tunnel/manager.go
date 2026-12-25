@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -93,11 +94,56 @@ func NewManager() (*Manager, error) {
 }
 
 func (m *Manager) Up(name string) (UpResult, error) {
+	return m.UpVia(context.Background(), name, "")
+}
+
+func (m *Manager) CurrentProfile(name string) (Profile, error) {
+	p, err := ReadProfile(m.ConfigDir, name)
+	if err == nil {
+		_, p.Target = m.activeSocket(name, p.Target)
+	}
+	return p, err
+}
+
+func (m *Manager) baseSocket(name string) string {
+	return filepath.Join(m.RuntimeDir, "tunnel-"+name+".sock")
+}
+
+func (m *Manager) PlanRoute(name, via, current string, running bool) (string, error) {
+	if name != "studio" {
+		if via != "" {
+			return "", fmt.Errorf("--via 仅支持 studio")
+		}
+		return "", nil
+	}
+	if via == "" {
+		if _, err := os.Stat(filepath.Join(m.ConfigDir, "studio.yaml")); err == nil {
+			return "", nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		via = "auto"
+	}
+	target, err := StudioTarget(via)
+	if err != nil {
+		return "", err
+	}
+	if running && target != "" && target != current {
+		return "", fmt.Errorf("已通过 %s 运行，请先执行 siti tunnel down studio 再切换", current)
+	}
+	return via, nil
+}
+
+func (m *Manager) UpVia(ctx context.Context, name, via string) (UpResult, error) {
 	profile, err := ReadProfile(m.ConfigDir, name)
 	if err != nil {
 		return UpResult{}, err
 	}
 	current := m.status(name, profile)
+	via, err = m.PlanRoute(name, via, current.Profile.Target, current.Running)
+	if err != nil {
+		return UpResult{}, err
+	}
 	if current.Running {
 		return UpResult{Status: current, AlreadyRunning: true}, nil
 	}
@@ -118,6 +164,15 @@ func (m *Manager) Up(name string) (UpResult, error) {
 		return UpResult{}, fmt.Errorf("清理旧 tunnel socket: %w", err)
 	}
 
+	socket = m.baseSocket(name)
+	if via != "" {
+		route, err := Select(ctx, via, false)
+		if err != nil {
+			return UpResult{}, err
+		}
+		profile.Target = route.Target
+		socket = m.baseSocket(name + "." + route.Target)
+	}
 	args := []string{
 		"-M", "-N", "-f", "-T",
 		"-S", socket,
@@ -126,6 +181,9 @@ func (m *Manager) Up(name string) (UpResult, error) {
 		"-o", "ServerAliveInterval=30",
 		"-o", "ServerAliveCountMax=3",
 		"-o", "ExitOnForwardFailure=yes",
+	}
+	if via != "" {
+		args = append(args, "-o", "StrictHostKeyChecking=yes")
 	}
 	for _, forward := range profile.Forwards {
 		args = append(args, "-L", forwardSpec(forward))
@@ -146,7 +204,7 @@ func (m *Manager) Up(name string) (UpResult, error) {
 }
 
 func (m *Manager) Down(name string) (DownResult, error) {
-	profile, err := ReadProfile(m.ConfigDir, name)
+	profile, err := m.CurrentProfile(name)
 	if err != nil {
 		return DownResult{}, err
 	}
@@ -155,10 +213,11 @@ func (m *Manager) Down(name string) (DownResult, error) {
 		_ = os.Remove(m.socketPath(name))
 		return DownResult{}, nil
 	}
-	if _, err := m.runner.Output(m.ssh, "-S", m.socketPath(name), "-O", "exit", profile.Target); err != nil {
+	socket := m.socketPath(name)
+	if _, err := m.runner.Output(m.ssh, "-S", socket, "-O", "exit", profile.Target); err != nil {
 		return DownResult{}, fmt.Errorf("关闭 SSH tunnel: %w", err)
 	}
-	_ = os.Remove(m.socketPath(name))
+	_ = os.Remove(socket)
 	return DownResult{Stopped: true}, nil
 }
 
@@ -175,7 +234,9 @@ func (m *Manager) List() ([]string, error) {
 }
 
 func (m *Manager) status(name string, profile Profile) StatusResult {
-	detail, err := m.runner.Output(m.ssh, "-S", m.socketPath(name), "-O", "check", profile.Target)
+	socket, target := m.activeSocket(name, profile.Target)
+	profile.Target = target
+	detail, err := m.runner.Output(m.ssh, "-S", socket, "-O", "check", profile.Target)
 	result := StatusResult{
 		Profile:  profile,
 		Running:  err == nil,
@@ -195,7 +256,21 @@ func (m *Manager) status(name string, profile Profile) StatusResult {
 }
 
 func (m *Manager) socketPath(name string) string {
-	return filepath.Join(m.RuntimeDir, "tunnel-"+name+".sock")
+	path, _ := m.activeSocket(name, "")
+	return path
+}
+
+// Routed sockets use a dot, which is forbidden in profile names. Preserve the legacy path for fixed targets.
+func (m *Manager) activeSocket(name, fallback string) (string, string) {
+	if name == "studio" {
+		for _, alias := range []string{Tailscale, Feilian} {
+			path := m.baseSocket(name + "." + alias)
+			if _, err := os.Stat(path); err == nil {
+				return path, alias
+			}
+		}
+	}
+	return m.baseSocket(name), fallback
 }
 
 func forwardSpec(forward Forward) string {
@@ -225,7 +300,7 @@ func localPortReachable(port int) bool {
 
 // MasterRunning avoids opening a forwarded connection during local diagnostics.
 func (m *Manager) MasterRunning(name string) (bool, error) {
-	profile, err := ReadProfile(m.ConfigDir, name)
+	profile, err := m.CurrentProfile(name)
 	if err != nil {
 		return false, err
 	}

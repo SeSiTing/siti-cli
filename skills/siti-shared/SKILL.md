@@ -7,7 +7,7 @@ description: 与当前 siti 二进制配套的本地诊断、预览和执行规�
 
 用 `siti skills read siti-shared references/<文件名>.md` 读取所需说明。
 
-- `network` 介绍链路和 Wi-Fi 诊断。`proxy` 和 `tunnel` 分别介绍代理范围与 SSH 转发验证。
+- `network` 介绍链路和 Wi-Fi 诊断。`proxy` 和 `tunnel` 分别介绍代理范围与 Studio SSH 选路和转发验证。
 - `profile` 介绍工作场景和进程隔离。`troubleshooting` 介绍 Shell、错误码和跨机报告比较。
 - `ai` 涵盖模型检测、按命令隔离及全局配置。
 - `tools` 涵盖 GitHub 版本查询、升级、重复安装和 PATH 失效软链接清理。先用 `siti tools clean-links` 预览。

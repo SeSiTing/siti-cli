@@ -54,7 +54,7 @@
 - `internal/shell` 为 Bash/Zsh 和 Fish 生成对应语句，变更时同步 golden 和真实 Shell 集成测试。
 
 - `brew update` 只对明确的瞬时网络错误重试一次；证书、权限和 tap 信任错误不得重试
-- 内置 `studio` tunnel preset 使用 SSH Host alias `mac-studio`，可被 `~/.siti/tunnels/studio.yaml` 同名覆盖
+- `siti ssh studio` 和内置 `siti tunnel up studio` 自动选择 `mac-studio` 或 `mac-studio-ts`，支持 `--via auto|feilian|tailscale`。同名 YAML 默认保留自定义目标，预览不探测网络。
 - 内置 `blacklake-proxy` network preset 要求用户先手动连接 `blacklake`，保留当前 DHCP IPv4 和子网掩码，仅替换为 `172.16.40.2` 网关/DNS；不负责切换 Wi-Fi，可被同名 YAML 覆盖。YAML 支持 `ssid`、`ipv4.address: current` 和 `ipv4.subnet_mask: current`。`net reset` 无条件强制恢复当前 Wi-Fi service 的 DHCP/自动 DNS，active 文件不能阻止恢复
 
 ### 目录结构
@@ -80,6 +80,7 @@
 │   ├── initcmd.go                # siti init zsh|bash|fish
 │   ├── version.go                # siti version
 │   ├── net.go                    # siti net apply/reset/status/list/check
+│   ├── ssh.go                    # Studio 登录和选路探测
 │   ├── tunnel.go                 # siti tunnel up/down/status/list
 │   ├── ip.go / port.go / logs.go / brew.go / upgrade*.go
 │   ├── catalog.go / doctor.go / tools.go / skills.go / output.go

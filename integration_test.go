@@ -3,10 +3,12 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,6 +26,62 @@ func TestCLI(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
+	t.Run("studio", func(t *testing.T) {
+		home := t.TempDir()
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				c, e := l.Accept()
+				if e != nil {
+					return
+				}
+				_, _ = c.Write([]byte("SSH-2.0-test\r\n"))
+				c.Close()
+			}
+		}()
+		executable(t, filepath.Join(home, "ssh"), `
+echo "$*" >> "$HOME/calls"
+case "$1" in
+ -G) test "$2" = mac-studio-ts || exit 1
+     echo hostname 127.0.0.1; echo port "$PORT";;
+ -M) : > "$6";;
+ -S) test -f "$2" || exit 1;;
+ -o) echo "$*";;
+ *) exit 9;;
+esac`)
+		run := func(code int, match string, args ...string) {
+			t.Helper()
+			c := exec.Command(binary, args...)
+			c.Env = []string{"PATH=" + home, "HOME=" + home, "PORT=" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)}
+			out, _ := c.CombinedOutput()
+			if c.ProcessState.ExitCode() != code || !strings.Contains(string(out), match) {
+				t.Fatalf("%v exit %d: %s", args, c.ProcessState.ExitCode(), out)
+			}
+		}
+		run(0, `"target":"auto"`, "tunnel", "up", "studio", "--dry-run", "--json")
+		run(0, `"target":"mac-studio-ts"`, "tunnel", "up", "studio", "--via", "tailscale", "--dry-run", "--json")
+		run(2, "--via", "ssh", "studio", "--via", "other")
+		run(2, "studio", "tunnel", "up", "other", "--via", "auto")
+		if _, e := os.Stat(filepath.Join(home, "calls")); !os.IsNotExist(e) {
+			t.Fatal("preview or invalid arguments invoked ssh")
+		}
+		run(0, "StrictHostKeyChecking=yes mac-studio", "ssh", "studio", "--via", "feilian")
+		run(0, "StrictHostKeyChecking=yes mac-studio-ts", "ssh", "studio", "--via", "tailscale")
+		run(0, `"target":"mac-studio-ts"`, "ssh", "studio", "--check", "--json")
+		run(0, "StrictHostKeyChecking=yes mac-studio-ts", "ssh", "studio")
+		run(1, "SSH", "ssh", "studio", "--check", "--via", "feilian")
+		run(0, "mac-studio-ts", "tunnel", "up", "studio")
+		run(0, "mac-studio-ts", "tunnel", "status", "studio")
+		run(0, "已在运行", "tunnel", "up", "studio")
+		run(1, "down studio", "tunnel", "up", "studio", "--via", "feilian")
+		run(0, "已关闭", "tunnel", "down", "studio")
+		run(0, "mac-studio\n", "tunnel", "up", "studio", "--via", "feilian")
+		run(0, "已关闭", "tunnel", "down", "studio")
+	})
 	t.Run("github-release", func(t *testing.T) {
 		home := t.TempDir()
 		trace := filepath.Join(home, "calls")

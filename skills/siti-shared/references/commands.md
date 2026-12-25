@@ -64,6 +64,7 @@
 | `skills install` | 向指定目录安装轻量入口，保留自定义文件 | local_write |
 | `skills list` | 列出内嵌 Skill | read |
 | `skills read` | 读取内嵌操作规范 | read |
+| `ssh` | 自动选路登录 Studio，或检查 SSH 连接速度 | network_read, local_execution, remote_execution |
 | `status` | 汇总本机环境状态 | read, local_probe |
 | `statusline` | 输出单行 Claude 和代理状态 | read |
 | `tools clean-links` | 预览 PATH 失效软链接，显式 --apply 后移入备份 | local_write, destructive |
@@ -74,6 +75,6 @@
 | `tunnel down` | 关闭后台 SSH tunnel | local_write, network_read, local_execution |
 | `tunnel list` | 列出可用的 tunnel profile | read |
 | `tunnel status` | 查看 SSH tunnel 状态 | read, network_read |
-| `tunnel up` | 后台启动 SSH tunnel | local_write, network_read, local_execution |
+| `tunnel up` | 后台启动 SSH tunnel，内置 studio 默认自动选路 | local_write, network_read, local_execution |
 | `upgrade` | 升级自身、brew、npm 或原生工具 | network_read, local_execution, local_write, destructive |
 | `version` | 显示本机版本，--check 优先通过 gh 查询 GitHub 正式版 | read, local_probe, network_read |

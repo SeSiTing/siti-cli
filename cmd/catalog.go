@@ -57,6 +57,8 @@ func effects(name string) []string {
 		return []string{"shell_write"}
 	case "net apply", "net reset":
 		return []string{"system_write", "local_write", "network_read"}
+	case "ssh":
+		return []string{"network_read", "local_execution", "remote_execution"}
 	case "tunnel up", "tunnel down":
 		return []string{"local_write", "network_read", "local_execution"}
 	case "run":
@@ -84,8 +86,8 @@ func commandCatalog() []commandInfo {
 				name := strings.TrimPrefix(child.CommandPath(), "siti ")
 				child.InitDefaultHelpFlag()
 				d := commandInfo{Schema: "1", Name: name, Usage: child.UseLine(), Description: child.Short, Effects: effects(name), Output: "text", Flags: []string{}, Options: map[string]string{}}
-				d.Interactive = slices.Contains([]string{"auth login", "auth status", "auth browsers", "ai switch", "port kill", "logs clean", "config edit", "upgrade", "brew up", "net apply", "net reset", "tunnel up", "profile apply", "run"}, name)
-				d.RequiresAuth = slices.Contains([]string{"auth login", "auth status", "ai switch", "ai credential import", "ai credential remove", "ai credential status", "ai test", "ai health", "ai rollback", "profile apply", "net apply", "net reset", "tunnel up"}, name)
+				d.Interactive = slices.Contains([]string{"ssh", "auth login", "auth status", "auth browsers", "ai switch", "port kill", "logs clean", "config edit", "upgrade", "brew up", "net apply", "net reset", "tunnel up", "profile apply", "run"}, name)
+				d.RequiresAuth = slices.Contains([]string{"ssh", "auth login", "auth status", "ai switch", "ai credential import", "ai credential remove", "ai credential status", "ai test", "ai health", "ai rollback", "profile apply", "net apply", "net reset", "tunnel up"}, name)
 				d.Idempotent = !slices.Contains(d.Effects, "destructive") && !slices.Contains(d.Effects, "remote_execution") && !slices.Contains(d.Effects, "local_execution") && !slices.Contains(d.Effects, "local_write") && !slices.Contains(d.Effects, "system_write")
 				child.Flags().VisitAll(func(f *pflag.Flag) {
 					if f.Hidden || f.Name == "help" {

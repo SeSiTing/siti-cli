@@ -235,9 +235,23 @@ dns:
 
 程序会自动查找 Wi-Fi 对应的 device 和 network service，不依赖 service 名称必须为 `Wi-Fi`。`reset` 不依赖 siti active 状态，每次都会强制把当前 Wi-Fi service 恢复为 DHCP 和自动 DNS，并清除残留 active 文件；不会切换 SSID。
 
+## Studio SSH 与隧道选路
+
+```bash
+siti ssh studio --check             # 仅测速，可加 --json
+siti ssh studio                     # 自动选择
+siti ssh studio --via feilian       # 固定飞连
+siti ssh studio --via tailscale     # 固定 Tailscale
+siti tunnel up studio --via auto    # 隧道同样支持 feilian 和 tailscale
+```
+
+在 OpenSSH 中配置飞连别名 `mac-studio` 和 Tailscale 别名 `mac-studio-ts`，并预先核实主机指纹。自动模式通过 `ssh -G` 读取地址和端口，并行探测 SSH 标识。探测 Tailscale 前尝试用 `tailscale ping` 建立直连。仅一路可用时选择该路线，两路都可用时，Tailscale 快超过 10 ms 才优先选择它。指标是建连到收到 SSH 标识的耗时，不含认证；JSON 中 -1 表示不可用。
+
+`--via feilian` 和 `--via tailscale` 直接使用指定别名，支持需要 ProxyJump 的配置。自动探测跳过代理目标。登录失败不切换身份或重试另一条路线。已有隧道不会自动重连，切换前先执行 `siti tunnel down studio`。预览 `--dry-run` 不测速。自定义 studio.yaml 默认保留原目标，显式传入 `--via` 时只覆盖本次目标，转发规则不变。
+
 ## SSH tunnel
 
-`siti tunnel` 使用系统 OpenSSH 和已有的 `~/.ssh/config`，在后台管理仅绑定本机回环地址的 SSH 本地端口转发。只要 `ssh mac-studio` 可以直接连接，就可以零配置运行：
+`siti tunnel` 使用系统 OpenSSH 和已有的 `~/.ssh/config`，在后台管理仅绑定本机回环地址的 SSH 本地端口转发。内置 Studio 默认自动选路：
 
 ```bash
 siti tunnel up studio
@@ -245,7 +259,7 @@ siti tunnel status studio
 siti tunnel down studio
 ```
 
-内置 `studio` preset 的 SSH target 是 `mac-studio`，包含 OpenClaw `19010→9010` 和 Hermes `19119→9119`。需要覆盖目标或端口时，在 `~/.siti/tunnels/` 创建同名 profile，用户配置优先：
+内置 `studio` preset 包含 OpenClaw `19010→9010` 和 Hermes `19119→9119`。需要覆盖目标或端口时，在 `~/.siti/tunnels/` 创建同名 profile，用户配置优先：
 
 ```yaml
 # ~/.siti/tunnels/studio.yaml
